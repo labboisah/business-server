@@ -78,7 +78,21 @@ export class SynchronizationWorker {
 
   private applyPlatformRecord(record: PlatformRecord): void {
     const now = new Date().toISOString(); const data = record.data;
-    if (record.type === 'subscription') { this.sqlite.prepare("INSERT INTO subscription_snapshot (uuid, business_uuid, branch_uuid, subscription_state, plan_features_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(uuid) DO UPDATE SET subscription_state = excluded.subscription_state, plan_features_json = excluded.plan_features_json, updated_at = excluded.updated_at").run(record.uuid, String(data.businessUuid), String(data.branchUuid), String(data.subscriptionState), JSON.stringify(data.planFeatures ?? []), now, now); this.sqlite.prepare('UPDATE app_installation SET subscription_state = ?, plan_features_json = ?, updated_at = ?').run(String(data.subscriptionState), JSON.stringify(data.planFeatures ?? []), now); this.emit('subscription.status_changed', { subscriptionState: data.subscriptionState }); }
+    if (record.type === 'user') {
+      const username = typeof data.username === 'string' ? data.username.trim().toLowerCase() : null;
+      const displayName = typeof data.display_name === 'string' ? data.display_name : username;
+      if (!record.uuid || !username) return;
+      this.sqlite.prepare(
+        `INSERT INTO users (uuid, username, display_name, password_hash, status, force_password_change, created_at, updated_at)
+         VALUES (?, ?, ?, '', 'active', '1', ?, ?)
+         ON CONFLICT(uuid) DO UPDATE SET
+           username = excluded.username,
+           display_name = excluded.display_name,
+           status = excluded.status,
+           updated_at = excluded.updated_at`,
+      ).run(record.uuid, username, displayName, now, now);
+    }
+    else if (record.type === 'subscription') { this.sqlite.prepare("INSERT INTO subscription_snapshot (uuid, business_uuid, branch_uuid, subscription_state, plan_features_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(uuid) DO UPDATE SET subscription_state = excluded.subscription_state, plan_features_json = excluded.plan_features_json, updated_at = excluded.updated_at").run(record.uuid, String(data.businessUuid), String(data.branchUuid), String(data.subscriptionState), JSON.stringify(data.planFeatures ?? []), now, now); this.sqlite.prepare('UPDATE app_installation SET subscription_state = ?, plan_features_json = ?, updated_at = ?').run(String(data.subscriptionState), JSON.stringify(data.planFeatures ?? []), now); this.emit('subscription.status_changed', { subscriptionState: data.subscriptionState }); }
     else if (record.type === 'module_setting') { this.sqlite.prepare("INSERT INTO module_settings (uuid, module_key, plan_allowed, business_enabled, branch_effective_status, last_received_at, effective_value_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(uuid) DO UPDATE SET plan_allowed = excluded.plan_allowed, business_enabled = excluded.business_enabled, branch_effective_status = excluded.branch_effective_status, last_received_at = excluded.last_received_at, effective_value_json = excluded.effective_value_json, updated_at = excluded.updated_at").run(record.uuid, String(data.moduleKey), data.planAllowed ? '1' : '0', data.businessEnabled ? '1' : '0', String(data.branchEffectiveStatus), now, JSON.stringify(data.effectiveValue ?? {}), now, now); this.emit('module.settings_updated', { moduleKey: data.moduleKey, status: data.branchEffectiveStatus }); }
     else if (record.type === 'application_settings' || record.type === 'branch_settings' || record.type === 'business_settings') this.sqlite.prepare("INSERT INTO application_settings (uuid, key, value, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").run(record.uuid, String(data.key), JSON.stringify(data.value), now, now);
     else if (this.platformReferenceTables[record.type]) this.upsertPlatformReference(record.type, record.uuid, data, now); else return;

@@ -1,8 +1,20 @@
+import { randomUUID } from 'node:crypto';
+import argon2 from 'argon2';
+import type Database from 'better-sqlite3';
 import type { AuditLogRepository } from '../../repositories/audit-log-repository';
 import type { InstallationRepository, AppInstallationRecord } from '../../repositories/installation-repository';
 import type { PlatformCredentialsRepository } from '../../repositories/platform-credentials-repository';
 import type { ShopEnvironment } from '../../shared/environment';
 import { encryptSecret } from '../security/secret-encryption';
+
+type InitialUser = {
+  uuid: string;
+  username: string;
+  displayName: string;
+  staffCode?: string;
+  role: string;
+  temporaryPassword?: string;
+};
 
 export type ActivationInput = {
   activationCode: string;
@@ -43,6 +55,7 @@ export type ActivationResult = {
 
 export type InternalActivationResult = ActivationResult & {
   deviceCredential?: string;
+  initialUsers?: InitialUser[];
 };
 
 export class ActivationService {
@@ -51,6 +64,7 @@ export class ActivationService {
     private readonly credentials: PlatformCredentialsRepository,
     private readonly auditLogs: AuditLogRepository,
     private readonly environment: ShopEnvironment,
+    private readonly sqlite: Database.Database,
   ) {}
 
   async completeActivation(input: ActivationInput): Promise<ActivationResult> {
@@ -85,6 +99,10 @@ export class ActivationService {
 
     if (platformResponse.deviceCredential) {
       this.credentials.storeCredentials(updatedInstallation.uuid, encryptSecret(platformResponse.deviceCredential, this.environment.SHOP_JWT_SECRET));
+    }
+
+    if (platformResponse.initialUsers && platformResponse.initialUsers.length > 0) {
+      await this.seedInitialUsers(platformResponse.initialUsers);
     }
 
     this.auditLogs.record({
@@ -213,6 +231,7 @@ export class ActivationService {
         branchSettings: recordValue(data.branch_settings),
         deviceCredential,
         syncProtocolVersion: stringValue(data.sync_protocol_version),
+        initialUsers: parseInitialUsers(data.initial_users),
         reason: undefined,
       };
     } catch (error) {
@@ -223,6 +242,70 @@ export class ActivationService {
       };
     }
   }
+
+  private async seedInitialUsers(users: InitialUser[]): Promise<void> {
+    // Role UUIDs are stable — seeded by migrations
+    const roleUuidByLabel: Record<string, string> = {
+      owner: '00000000-0000-0000-0000-000000000001',
+      administrator: '00000000-0000-0000-0000-000000000002',
+      admin: '00000000-0000-0000-0000-000000000002',
+    };
+
+    const now = new Date().toISOString();
+    const upsertUser = this.sqlite.prepare(
+      `INSERT INTO users (uuid, username, staff_code, display_name, password_hash, status, force_password_change, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'active', '1', ?, ?)
+       ON CONFLICT(uuid) DO UPDATE SET
+         username = excluded.username,
+         display_name = excluded.display_name,
+         status = excluded.status,
+         updated_at = excluded.updated_at`,
+    );
+    const assignRole = this.sqlite.prepare(
+      `INSERT OR IGNORE INTO user_roles (uuid, user_uuid, role_uuid, created_at) VALUES (?, ?, ?, ?)`,
+    );
+
+    for (const user of users) {
+      if (!user.uuid || !user.username) continue;
+
+      const passwordHash = await argon2.hash(user.temporaryPassword ?? randomUUID());
+      const roleUuid = roleUuidByLabel[user.role?.toLowerCase()] ?? roleUuidByLabel.administrator;
+
+      this.sqlite.transaction(() => {
+        upsertUser.run(
+          user.uuid, user.username.trim().toLowerCase(), user.staffCode ?? null,
+          user.displayName || user.username, passwordHash, now, now,
+        );
+        assignRole.run(randomUUID(), user.uuid, roleUuid, now);
+      })();
+
+      this.auditLogs.record({
+        action: 'activation.user_seeded',
+        subjectType: 'user',
+        subjectUuid: user.uuid,
+        metadata: { username: user.username, role: user.role },
+      });
+    }
+  }
+}
+
+function parseInitialUsers(value: unknown): InitialUser[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const u = item as Record<string, unknown>;
+    const uuid = typeof u.uuid === 'string' ? u.uuid : '';
+    const username = typeof u.username === 'string' ? u.username : '';
+    if (!uuid || !username) return [];
+    return [{
+      uuid,
+      username,
+      displayName: typeof u.display_name === 'string' ? u.display_name : username,
+      staffCode: typeof u.staff_code === 'string' ? u.staff_code : undefined,
+      role: typeof u.role === 'string' ? u.role : 'administrator',
+      temporaryPassword: typeof u.temporary_password === 'string' ? u.temporary_password : undefined,
+    }];
+  });
 }
 
 function normalizePlatformBaseUrl(value: string): string {

@@ -106,7 +106,7 @@ export async function createShopApplication(environment: ShopEnvironment) {
     logger,
     database,
     services: {
-      activation: new ActivationService(installationRepository, platformCredentialsRepository, auditLogRepository, environment),
+      activation: new ActivationService(installationRepository, platformCredentialsRepository, auditLogRepository, environment, database.sqlite),
       authentication: new AuthenticationService(userRepository, deviceRepository, sessionRepository, auditLogRepository, environment),
       users: userRepository,
       devices: new DevicePairingService(deviceRepository, auditLogRepository, environment.SHOP_DEVICE_PAIRING_CODE),
