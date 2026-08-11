@@ -13,6 +13,7 @@ const publicRoutes: Array<{ method?: string; path: RegExp }> = [
   { method: 'GET', path: /^\/api\/v1\/system\/status$/ },
   { method: 'GET', path: /^\/api\/v1\/activation\/status$/ },
   { method: 'POST', path: /^\/api\/v1\/activation\/complete$/ },
+  { method: 'POST', path: /^\/api\/v1\/activation\/bootstrap-admin$/ },
   { method: 'POST', path: /^\/api\/v1\/platform\/connection-test$/ },
   { method: 'POST', path: /^\/api\/v1\/auth\/login$/ },
   { method: 'POST', path: /^\/api\/v1\/auth\/refresh$/ },

@@ -1,0 +1,11 @@
+const Database = require('better-sqlite3');
+const db = new Database('./data/shop-development.sqlite');
+const users = db.prepare('SELECT uuid, username, status, force_password_change FROM users').all();
+const roles = db.prepare('SELECT name FROM roles').all();
+const install = db.prepare('SELECT activation_state, business_name, branch_name FROM app_installation LIMIT 1').get();
+const userRoles = db.prepare('SELECT u.username, r.name as role FROM user_roles ur JOIN users u ON u.uuid = ur.user_uuid JOIN roles r ON r.uuid = ur.role_uuid').all();
+console.log('Users:', JSON.stringify(users, null, 2));
+console.log('User roles:', JSON.stringify(userRoles, null, 2));
+console.log('Roles in DB:', JSON.stringify(roles, null, 2));
+console.log('Installation:', JSON.stringify(install, null, 2));
+db.close();

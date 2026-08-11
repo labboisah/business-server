@@ -9,6 +9,8 @@
         "clean": "rimraf dist coverage out .vite",
         "dev": "node ./scripts/run-electron-forge.cjs start",
         "dev:renderer": "vite --config vite.renderer.config.ts --host 127.0.0.1",
+        "fetch-platform-users": "node ./scripts/fetch-platform-users.cjs",
+        "check-db": "C:\\laragon\\bin\\python\\python-3.13\\python.exe ./scripts/check-db.py",
         "lint": "eslint .",
         "make": "electron-forge make",
         "package": "electron-forge package",
