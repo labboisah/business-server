@@ -255,4 +255,85 @@ export async function registerAuthRoutes(
 
     return { success: true, data: users, meta: {} };
   });
+
+  server.post('/api/v1/users', async (request, reply) => {
+    const authorized = await authorizeLocalApiRequest(request, reply, app, ['admin.manage_users']);
+    if (!authorized) return;
+    const body = z.object({
+      username: z.string().min(1).max(64),
+      displayName: z.string().min(1).max(128),
+      staffCode: z.string().optional(),
+      password: z.string().min(8),
+      roleUuid: z.string().uuid().optional(),
+    }).parse(request.body);
+    const now = new Date().toISOString();
+    const uuid = randomUUID();
+    const passwordHash = await argon2.hash(body.password);
+    app.database.sqlite.transaction(() => {
+      app.database.sqlite.prepare('INSERT INTO users (uuid, username, staff_code, display_name, password_hash, status, force_password_change, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(uuid, body.username.trim().toLowerCase(), body.staffCode ?? null, body.displayName, passwordHash, 'active', '0', now, now);
+      if (body.roleUuid) {
+        app.database.sqlite.prepare('INSERT OR IGNORE INTO user_roles (uuid, user_uuid, role_uuid, created_at) VALUES (?, ?, ?, ?)').run(randomUUID(), uuid, body.roleUuid, now);
+      }
+    })();
+    return { success: true, data: { uuid, username: body.username.trim().toLowerCase() }, meta: {} };
+  });
+
+  server.patch('/api/v1/users/:userUuid', async (request, reply) => {
+    const authorized = await authorizeLocalApiRequest(request, reply, app, ['admin.manage_users']);
+    if (!authorized) return;
+    const { userUuid } = request.params as { userUuid: string };
+    const body = z.object({
+      displayName: z.string().min(1).max(128).optional(),
+      staffCode: z.string().optional(),
+      status: z.enum(['active', 'inactive', 'suspended']).optional(),
+    }).parse(request.body);
+    const now = new Date().toISOString();
+    const sets: string[] = []; const values: unknown[] = [];
+    if (body.displayName) { sets.push('display_name = ?'); values.push(body.displayName); }
+    if (body.staffCode !== undefined) { sets.push('staff_code = ?'); values.push(body.staffCode ?? null); }
+    if (body.status) { sets.push('status = ?'); values.push(body.status); }
+    if (sets.length === 0) return reply.code(400).send({ success: false, error: { code: 'NO_CHANGES', message: 'No updatable fields.' } });
+    sets.push('updated_at = ?'); values.push(now); values.push(userUuid);
+    app.database.sqlite.prepare(`UPDATE users SET ${sets.join(', ')} WHERE uuid = ?`).run(...values);
+    return { success: true, data: { updated: true }, meta: {} };
+  });
+
+  server.delete('/api/v1/users/:userUuid', async (request, reply) => {
+    const authorized = await authorizeLocalApiRequest(request, reply, app, ['admin.manage_users']);
+    if (!authorized) return;
+    const { userUuid } = request.params as { userUuid: string };
+    // Prevent self-deletion
+    const token = request.headers.authorization?.replace(/^Bearer\s+/i, '');
+    const payload = token ? verifyAccessToken(token, app.environment.SHOP_JWT_SECRET) : null;
+    if (typeof payload?.sub === 'string' && payload.sub === userUuid) {
+      return reply.code(403).send({ success: false, error: { code: 'CANNOT_DELETE_SELF', message: 'You cannot deactivate your own account.' } });
+    }
+    app.database.sqlite.prepare("UPDATE users SET status = 'inactive', updated_at = ? WHERE uuid = ?").run(new Date().toISOString(), userUuid);
+    return { success: true, data: { deactivated: true }, meta: {} };
+  });
+
+  server.post('/api/v1/users/:userUuid/roles', async (request, reply) => {
+    const authorized = await authorizeLocalApiRequest(request, reply, app, ['admin.manage_users']);
+    if (!authorized) return;
+    const { userUuid } = request.params as { userUuid: string };
+    const { roleUuid } = z.object({ roleUuid: z.string().uuid() }).parse(request.body);
+    app.database.sqlite.prepare('INSERT OR IGNORE INTO user_roles (uuid, user_uuid, role_uuid, created_at) VALUES (?, ?, ?, ?)').run(randomUUID(), userUuid, roleUuid, new Date().toISOString());
+    return { success: true, data: { assigned: true }, meta: {} };
+  });
+
+  server.delete('/api/v1/users/:userUuid/roles/:roleUuid', async (request, reply) => {
+    const authorized = await authorizeLocalApiRequest(request, reply, app, ['admin.manage_users']);
+    if (!authorized) return;
+    const { userUuid, roleUuid } = request.params as { userUuid: string; roleUuid: string };
+    app.database.sqlite.prepare('DELETE FROM user_roles WHERE user_uuid = ? AND role_uuid = ?').run(userUuid, roleUuid);
+    return { success: true, data: { removed: true }, meta: {} };
+  });
+
+  server.get('/api/v1/roles', async (request, reply) => {
+    const authorized = await authorizeLocalApiRequest(request, reply, app, ['admin.manage_users']);
+    if (!authorized) return;
+    const roles = app.database.sqlite.prepare('SELECT uuid, name, description FROM roles ORDER BY name ASC').all();
+    return { success: true, data: roles, meta: {} };
+  });
 }

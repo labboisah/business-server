@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ServerConnectionIndicator, SynchronizationStatusIndicator } from '@marketlens/ui';
 import logoBlue from '../assets/marketlens-blue.png';
 
@@ -189,15 +189,15 @@ export function App() {
           {activeView === 'performance' && <StaffPerformance rows={performance} />}
           {activeView === 'reports' && <Reports accessToken={accessToken} rows={reportRows} selectedReport={selectedReport} onSelectReport={setSelectedReport} />}
           {activeView === 'synchronization' && <Synchronization accessToken={accessToken} data={synchronization} onRefresh={() => shopApi.synchronization.status(accessToken).then(setSynchronization)} />}
-          {activeView === 'products' && <ListView title="Products" description="All products in the catalog." columns={['sku','name','retailPrice','costPrice','active','isService']} rows={products} />}
+          {activeView === 'products' && <ProductsManager accessToken={accessToken} />}
           {activeView === 'inventory' && <ListView title="Inventory" description="Current stock levels by warehouse and product." columns={['productName','warehouseName','quantityOnHand','quantityReserved','quantityAvailable','reorderLevel']} rows={inventory} />}
-          {activeView === 'purchases' && <ListView title="Purchases" description="Purchase orders from suppliers." columns={['referenceNumber','supplierName','status','totalAmount','purchaseDate','createdAt']} rows={purchases} />}
-          {activeView === 'customers' && <ListView title="Customers" description="Registered customers." columns={['name','phone','email','accountStatus','creditLimit','outstandingBalance']} rows={customers} />}
-          {activeView === 'suppliers' && <ListView title="Suppliers" description="Product suppliers." columns={['name','phone','email','contactPerson','outstandingBalance']} rows={suppliers} />}
+          {activeView === 'purchases' && <PurchasesManager accessToken={accessToken} />}
+          {activeView === 'customers' && <CustomersManager accessToken={accessToken} />}
+          {activeView === 'suppliers' && <SuppliersManager accessToken={accessToken} />}
           {activeView === 'expenses' && <ListView title="Expenses" description={`Expenses for ${today}.`} columns={['categoryName','amount','description','status','createdByName','createdAt']} rows={expenses} />}
           {activeView === 'sales' && <ListView title="Sales" description={`Sales for ${today}.`} columns={['receiptNumber','customerName','totalAmount','paymentStatus','status','completedAt']} rows={sales} />}
           {activeView === 'cashier-shifts' && <ListView title="Cashier Shifts" description="Recent cashier shift records." columns={['cashierName','terminalName','status','openingCash','salesValue','expenses','openedAt','closedAt']} rows={cashierShifts} />}
-          {activeView === 'users' && <UsersView rows={users} />}
+          {activeView === 'users' && <UsersManager accessToken={accessToken} />}
         </section>
       </div>
     </main>
@@ -348,8 +348,65 @@ function Info({ label, value }: { label: string; value?: string }) { return <div
 function display(value: unknown) { return value === undefined || value === null || value === '' ? '--' : String(value); }
 function dashboardKey(label: string) { return ({ "Today's sales": 'todaySales', Expenses: 'expenses', 'Gross profit': 'grossProfit', 'Estimated net profit': 'estimatedNetProfit', 'Customer debt': 'customerDebt', 'Supplier balance': 'supplierBalance', 'Stock value': 'stockValue', 'Low-stock count': 'lowStockCount', 'Open cashier shifts': 'openCashierShifts', 'Cashier shortages': 'cashierShortages', 'Services in progress': 'servicesInProgress', 'Service revenue': 'serviceRevenue', 'Pending staff earnings': 'pendingStaffEarnings', 'Last Platform synchronization': 'lastPlatformSynchronization', 'Authorized Client Apps': 'authorizedClientApps' } as Record<string, string>)[label]; }
 
-function colLabel(col: string): string {
-  return col.replace(/([A-Z])/g, ' $1').replace(/^./, (s) => s.toUpperCase()).trim();
+// ---------------------------------------------------------------------------
+// Generic utilities
+// ---------------------------------------------------------------------------
+function colLabel(col: string): string { return col.replace(/([A-Z])/g, ' $1').replace(/^./, (s) => s.toUpperCase()).trim(); }
+
+function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 pt-16">
+      <div className={`ml-card w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} p-6 shadow-2xl`}>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-lg font-bold">{title}</h3>
+          <button onClick={onClose} className="rounded-md px-2 py-1 text-sm text-muted hover:bg-surface-muted">✕</button>
+        </div>
+        <div className="mt-4">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function ConfirmDialog({ message, onConfirm, onCancel }: { message: string; onConfirm: () => void; onCancel: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+      <div className="ml-card w-full max-w-sm p-6 shadow-2xl">
+        <p className="text-sm font-medium">{message}</p>
+        <div className="mt-4 flex justify-end gap-2">
+          <button onClick={onCancel} className="rounded-md border border-border px-4 py-2 text-sm font-semibold hover:bg-surface-muted">Cancel</button>
+          <button onClick={onConfirm} className="rounded-md bg-danger px-4 py-2 text-sm font-semibold text-white hover:opacity-90">Confirm</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="block text-sm font-semibold">{label}<div className="mt-1">{children}</div></label>;
+}
+
+function ManagerHeader({ title, description, count, onNew }: { title: string; description: string; count: number; onNew: () => void }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div><h2 className="text-2xl font-bold">{title}</h2><p className="text-sm text-muted">{description}</p></div>
+      <div className="flex items-center gap-3">
+        <span className="rounded-md border border-border bg-surface-muted px-3 py-1.5 text-sm font-medium text-muted">{count} record{count !== 1 ? 's' : ''}</span>
+        <button onClick={onNew} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-accent">+ New</button>
+      </div>
+    </div>
+  );
+}
+
+function StatusBadge({ value }: { value: unknown }) {
+  const s = String(value ?? '');
+  const active = ['active', 'completed', 'paid', 'approved', '1', 'true'].some((k) => s.toLowerCase().includes(k));
+  const warn = ['pending', 'draft', 'open'].some((k) => s.toLowerCase().includes(k));
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${active ? 'bg-success/10 text-success' : warn ? 'bg-warning/10 text-warning' : 'bg-surface-muted text-muted'}`}>{s || '--'}</span>;
+}
+
+function BoolBadge({ value, trueLabel = 'Yes', falseLabel = 'No' }: { value: unknown; trueLabel?: string; falseLabel?: string }) {
+  const active = value === true || value === 1 || value === '1';
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${active ? 'bg-success/10 text-success' : 'bg-surface-muted text-muted'}`}>{active ? trueLabel : falseLabel}</span>;
 }
 
 function ListView({ title, description, columns, rows }: { title: string; description: string; columns: string[]; rows: Array<Record<string, unknown>> }) {
@@ -368,10 +425,10 @@ function ListView({ title, description, columns, rows }: { title: string; descri
               <tr key={String(row.uuid ?? i)}>
                 {columns.map((col) => (
                   <td key={col} className="px-4 py-3">
-                    {col === 'active' || col === 'isService' || col === 'isNonStock'
-                      ? <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${row[col] === true || row[col] === '1' || row[col] === 1 ? 'bg-success/10 text-success' : 'bg-surface-muted text-muted'}`}>{row[col] === true || row[col] === '1' || row[col] === 1 ? 'Yes' : 'No'}</span>
-                      : col === 'status' || col === 'paymentStatus' || col === 'accountStatus'
-                      ? <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${String(row[col] ?? '').includes('active') || String(row[col] ?? '') === 'completed' || String(row[col] ?? '') === 'paid' ? 'bg-success/10 text-success' : String(row[col] ?? '').includes('pending') ? 'bg-warning/10 text-warning' : 'bg-surface-muted text-muted'}`}>{display(row[col])}</span>
+                    {col === 'active' || col === 'isService' || col === 'isNonStock' || col === 'forcePasswordChange'
+                      ? <BoolBadge value={row[col]} />
+                      : col.toLowerCase().includes('status')
+                      ? <StatusBadge value={row[col]} />
                       : display(row[col])
                     }
                   </td>
@@ -384,32 +441,492 @@ function ListView({ title, description, columns, rows }: { title: string; descri
   </>;
 }
 
-function UsersView({ rows }: { rows: Array<Record<string, unknown>> }) {
+// ---------------------------------------------------------------------------
+// Products Manager
+// ---------------------------------------------------------------------------
+function ProductsManager({ accessToken }: { accessToken: string }) {
+  const [items, setItems] = useState<Array<Record<string, unknown>>>([]);
+  const [categories, setCategories] = useState<Array<{ uuid: string; name: string }>>([]);
+  const [selected, setSelected] = useState<Record<string, unknown> | null>(null);
+  const [mode, setMode] = useState<'create' | 'edit' | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [formError, setFormError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(async () => {
+    const [prods, cats] = await Promise.all([
+      shopApi.catalog.listProducts(accessToken),
+      shopApi.request<Array<{ uuid: string; name: string }>>('/api/v1/products/categories', { headers: { Authorization: `Bearer ${accessToken}` } }),
+    ]);
+    setItems(prods); setCategories(cats);
+  }, [accessToken]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const save = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault(); setFormError(''); setLoading(true);
+    const fd = new FormData(e.currentTarget);
+    const body = { name: fd.get('name'), sku: fd.get('sku'), description: fd.get('description'), categoryUuid: fd.get('categoryUuid') || undefined, retailPrice: fd.get('retailPrice') || undefined, costPrice: fd.get('costPrice') || undefined, reorderLevel: fd.get('reorderLevel') || undefined, active: fd.get('active') === 'on' };
+    try {
+      if (mode === 'create') await shopApi.request('/api/v1/products', { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      else await shopApi.request(`/api/v1/products/${selected?.uuid}`, { method: 'PUT', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      setMode(null); setSelected(null); await load();
+    } catch (err) { setFormError(err instanceof Error ? err.message : 'Save failed'); }
+    finally { setLoading(false); }
+  };
+
+  const del = async (uuid: string) => {
+    await shopApi.request(`/api/v1/products/${uuid}`, { method: 'DELETE', headers: { Authorization: `Bearer ${accessToken}` } });
+    setConfirm(null); await load();
+  };
+
   return <>
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><h2 className="text-2xl font-bold">Users & Roles</h2><p className="text-sm text-muted">All staff accounts registered on this server.</p></div>
-      <span className="rounded-md border border-border bg-surface-muted px-3 py-1.5 text-sm font-medium text-muted">{rows.length} user{rows.length !== 1 ? 's' : ''}</span>
-    </div>
+    <ManagerHeader title="Products" description="Product catalog." count={items.length} onNew={() => { setSelected(null); setMode('create'); }} />
     <div className="ml-card mt-5 overflow-x-auto p-0">
       <table className="ml-table w-full text-left text-sm">
-        <thead><tr>{['Display Name','Username','Staff Code','Roles','Status','Force Password Change'].map((h) => <th key={h} className="px-4 py-3 font-medium text-muted">{h}</th>)}</tr></thead>
+        <thead><tr>{['SKU','Name','Category','Retail Price','Cost Price','Reorder','Active','Actions'].map((h) => <th key={h} className="px-4 py-3 font-medium text-muted">{h}</th>)}</tr></thead>
         <tbody>
-          {rows.length === 0
-            ? <tr><td colSpan={6} className="px-4 py-10 text-center text-muted">No users found.</td></tr>
-            : rows.map((user) => (
-              <tr key={String(user.uuid)}>
-                <td className="px-4 py-3 font-medium">{display(user.displayName)}</td>
-                <td className="px-4 py-3 text-muted">{display(user.username)}</td>
-                <td className="px-4 py-3 text-muted">{display(user.staffCode)}</td>
-                <td className="px-4 py-3">{display(user.roles)}</td>
-                <td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${user.status === 'active' ? 'bg-success/10 text-success' : 'bg-surface-muted text-muted'}`}>{display(user.status)}</span></td>
-                <td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${user.forcePasswordChange === '1' ? 'bg-warning/10 text-warning' : 'bg-success/10 text-success'}`}>{user.forcePasswordChange === '1' ? 'Yes' : 'No'}</span></td>
+          {items.length === 0 ? <tr><td colSpan={8} className="px-4 py-10 text-center text-muted">No products yet. Click <strong>+ New</strong> to add one.</td></tr>
+            : items.map((row) => (
+              <tr key={String(row.uuid)}>
+                <td className="px-4 py-3 font-mono text-xs">{display(row.sku)}</td>
+                <td className="px-4 py-3 font-medium">{display(row.name)}</td>
+                <td className="px-4 py-3 text-muted">{display(row.categoryName)}</td>
+                <td className="px-4 py-3">{display(row.retailPrice)}</td>
+                <td className="px-4 py-3">{display(row.costPrice)}</td>
+                <td className="px-4 py-3">{display(row.reorderLevel)}</td>
+                <td className="px-4 py-3"><BoolBadge value={row.active} /></td>
+                <td className="px-4 py-3">
+                  <div className="flex gap-2">
+                    <button onClick={() => { setSelected(row); setMode('edit'); }} className="rounded-md border border-border px-2 py-1 text-xs font-semibold hover:bg-surface-muted">Edit</button>
+                    <button onClick={() => setConfirm(String(row.uuid))} className="rounded-md border border-danger/30 px-2 py-1 text-xs font-semibold text-danger hover:bg-danger/10">Deactivate</button>
+                  </div>
+                </td>
               </tr>
             ))}
         </tbody>
       </table>
     </div>
+    {mode && (
+      <Modal title={mode === 'create' ? 'New Product' : 'Edit Product'} onClose={() => { setMode(null); setSelected(null); }}>
+        <form onSubmit={save} className="grid gap-3">
+          <Field label="SKU *"><input name="sku" className="ml-field w-full" required defaultValue={String(selected?.sku ?? '')} /></Field>
+          <Field label="Name *"><input name="name" className="ml-field w-full" required defaultValue={String(selected?.name ?? '')} /></Field>
+          <Field label="Description"><input name="description" className="ml-field w-full" defaultValue={String(selected?.description ?? '')} /></Field>
+          <Field label="Category">
+            <select name="categoryUuid" className="ml-field w-full" defaultValue={String(selected?.categoryUuid ?? '')}>
+              <option value="">— none —</option>
+              {categories.map((c) => <option key={c.uuid} value={c.uuid}>{c.name}</option>)}
+            </select>
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Retail Price"><input name="retailPrice" className="ml-field w-full" defaultValue={String(selected?.retailPrice ?? '')} /></Field>
+            <Field label="Cost Price"><input name="costPrice" className="ml-field w-full" defaultValue={String(selected?.costPrice ?? '')} /></Field>
+          </div>
+          <Field label="Reorder Level"><input name="reorderLevel" className="ml-field w-full" defaultValue={String(selected?.reorderLevel ?? '')} /></Field>
+          <label className="flex items-center gap-2 text-sm font-semibold"><input name="active" type="checkbox" defaultChecked={selected?.active !== '0' && selected?.active !== 0} /> Active</label>
+          {formError && <p className="text-sm text-danger">{formError}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => { setMode(null); setSelected(null); }} className="rounded-md border border-border px-4 py-2 text-sm font-semibold">Cancel</button>
+            <button type="submit" disabled={loading} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-accent">{loading ? 'Saving…' : 'Save'}</button>
+          </div>
+        </form>
+      </Modal>
+    )}
+    {confirm && <ConfirmDialog message="Deactivate this product? It will be hidden from POS but historical data is retained." onConfirm={() => void del(confirm)} onCancel={() => setConfirm(null)} />}
   </>;
+}
+
+// ---------------------------------------------------------------------------
+// Customers Manager
+// ---------------------------------------------------------------------------
+function CustomersManager({ accessToken }: { accessToken: string }) {
+  const [items, setItems] = useState<Array<Record<string, unknown>>>([]);
+  const [selected, setSelected] = useState<Record<string, unknown> | null>(null);
+  const [mode, setMode] = useState<'create' | 'edit' | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [formError, setFormError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(async () => { setItems(await shopApi.people.listCustomers(accessToken)); }, [accessToken]);
+  useEffect(() => { void load(); }, [load]);
+
+  const save = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault(); setFormError(''); setLoading(true);
+    const fd = new FormData(e.currentTarget);
+    const body = { name: fd.get('name'), code: fd.get('code') || undefined, phone: fd.get('phone') || undefined, email: fd.get('email') || undefined, address: fd.get('address') || undefined, type: fd.get('type') };
+    try {
+      if (mode === 'create') await shopApi.request('/api/v1/customers', { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      else await shopApi.request(`/api/v1/customers/${selected?.uuid}`, { method: 'PATCH', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      setMode(null); setSelected(null); await load();
+    } catch (err) { setFormError(err instanceof Error ? err.message : 'Save failed'); }
+    finally { setLoading(false); }
+  };
+
+  const deactivate = async (uuid: string) => {
+    await shopApi.request(`/api/v1/customers/${uuid}/status`, { method: 'PATCH', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'inactive' }) });
+    setConfirm(null); await load();
+  };
+
+  return <>
+    <ManagerHeader title="Customers" description="Registered customer accounts." count={items.length} onNew={() => { setSelected(null); setMode('create'); }} />
+    <div className="ml-card mt-5 overflow-x-auto p-0">
+      <table className="ml-table w-full text-left text-sm">
+        <thead><tr>{['Code','Name','Phone','Email','Type','Status','Actions'].map((h) => <th key={h} className="px-4 py-3 font-medium text-muted">{h}</th>)}</tr></thead>
+        <tbody>
+          {items.length === 0 ? <tr><td colSpan={7} className="px-4 py-10 text-center text-muted">No customers yet.</td></tr>
+            : items.map((row) => (
+              <tr key={String(row.uuid)}>
+                <td className="px-4 py-3 font-mono text-xs">{display(row.code)}</td>
+                <td className="px-4 py-3 font-medium">{display(row.name)}</td>
+                <td className="px-4 py-3">{display(row.phone)}</td>
+                <td className="px-4 py-3 text-muted">{display(row.email)}</td>
+                <td className="px-4 py-3 capitalize">{display(row.type)}</td>
+                <td className="px-4 py-3"><StatusBadge value={row.status} /></td>
+                <td className="px-4 py-3">
+                  <div className="flex gap-2">
+                    <button onClick={() => { setSelected(row); setMode('edit'); }} className="rounded-md border border-border px-2 py-1 text-xs font-semibold hover:bg-surface-muted">Edit</button>
+                    <button onClick={() => setConfirm(String(row.uuid))} className="rounded-md border border-danger/30 px-2 py-1 text-xs font-semibold text-danger hover:bg-danger/10">Deactivate</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </div>
+    {mode && (
+      <Modal title={mode === 'create' ? 'New Customer' : 'Edit Customer'} onClose={() => { setMode(null); setSelected(null); }}>
+        <form onSubmit={save} className="grid gap-3">
+          <Field label="Name *"><input name="name" className="ml-field w-full" required defaultValue={String(selected?.name ?? '')} /></Field>
+          <Field label="Code"><input name="code" className="ml-field w-full" defaultValue={String(selected?.code ?? '')} /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Phone"><input name="phone" className="ml-field w-full" defaultValue={String(selected?.phone ?? '')} /></Field>
+            <Field label="Email"><input name="email" type="email" className="ml-field w-full" defaultValue={String(selected?.email ?? '')} /></Field>
+          </div>
+          <Field label="Type">
+            <select name="type" className="ml-field w-full" defaultValue={String(selected?.type ?? 'individual')}>
+              <option value="individual">Individual</option>
+              <option value="business">Business</option>
+            </select>
+          </Field>
+          <Field label="Address"><input name="address" className="ml-field w-full" defaultValue={String(selected?.address ?? '')} /></Field>
+          {formError && <p className="text-sm text-danger">{formError}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => { setMode(null); setSelected(null); }} className="rounded-md border border-border px-4 py-2 text-sm font-semibold">Cancel</button>
+            <button type="submit" disabled={loading} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-accent">{loading ? 'Saving…' : 'Save'}</button>
+          </div>
+        </form>
+      </Modal>
+    )}
+    {confirm && <ConfirmDialog message="Deactivate this customer?" onConfirm={() => void deactivate(confirm)} onCancel={() => setConfirm(null)} />}
+  </>;
+}
+
+// ---------------------------------------------------------------------------
+// Suppliers Manager
+// ---------------------------------------------------------------------------
+function SuppliersManager({ accessToken }: { accessToken: string }) {
+  const [items, setItems] = useState<Array<Record<string, unknown>>>([]);
+  const [selected, setSelected] = useState<Record<string, unknown> | null>(null);
+  const [mode, setMode] = useState<'create' | 'edit' | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [formError, setFormError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(async () => { setItems(await shopApi.people.listSuppliers(accessToken)); }, [accessToken]);
+  useEffect(() => { void load(); }, [load]);
+
+  const save = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault(); setFormError(''); setLoading(true);
+    const fd = new FormData(e.currentTarget);
+    const body = { code: fd.get('code'), name: fd.get('name'), contactName: fd.get('contactName') || undefined, contactPhone: fd.get('contactPhone') || undefined, contactEmail: fd.get('contactEmail') || undefined, address: fd.get('address') || undefined, paymentTerms: fd.get('paymentTerms') || undefined };
+    try {
+      if (mode === 'create') await shopApi.request('/api/v1/suppliers', { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      else await shopApi.request(`/api/v1/suppliers/${selected?.uuid}`, { method: 'PATCH', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      setMode(null); setSelected(null); await load();
+    } catch (err) { setFormError(err instanceof Error ? err.message : 'Save failed'); }
+    finally { setLoading(false); }
+  };
+
+  const del = async (uuid: string) => {
+    await shopApi.request(`/api/v1/suppliers/${uuid}`, { method: 'DELETE', headers: { Authorization: `Bearer ${accessToken}` } });
+    setConfirm(null); await load();
+  };
+
+  return <>
+    <ManagerHeader title="Suppliers" description="Product and service suppliers." count={items.length} onNew={() => { setSelected(null); setMode('create'); }} />
+    <div className="ml-card mt-5 overflow-x-auto p-0">
+      <table className="ml-table w-full text-left text-sm">
+        <thead><tr>{['Code','Name','Contact','Phone','Email','Address','Actions'].map((h) => <th key={h} className="px-4 py-3 font-medium text-muted">{h}</th>)}</tr></thead>
+        <tbody>
+          {items.length === 0 ? <tr><td colSpan={7} className="px-4 py-10 text-center text-muted">No suppliers yet.</td></tr>
+            : items.map((row) => (
+              <tr key={String(row.uuid)}>
+                <td className="px-4 py-3 font-mono text-xs">{display(row.code)}</td>
+                <td className="px-4 py-3 font-medium">{display(row.name)}</td>
+                <td className="px-4 py-3">{display(row.contactName)}</td>
+                <td className="px-4 py-3">{display(row.contactPhone)}</td>
+                <td className="px-4 py-3 text-muted">{display(row.contactEmail)}</td>
+                <td className="px-4 py-3 text-muted">{display(row.address)}</td>
+                <td className="px-4 py-3">
+                  <div className="flex gap-2">
+                    <button onClick={() => { setSelected(row); setMode('edit'); }} className="rounded-md border border-border px-2 py-1 text-xs font-semibold hover:bg-surface-muted">Edit</button>
+                    <button onClick={() => setConfirm(String(row.uuid))} className="rounded-md border border-danger/30 px-2 py-1 text-xs font-semibold text-danger hover:bg-danger/10">Deactivate</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </div>
+    {mode && (
+      <Modal title={mode === 'create' ? 'New Supplier' : 'Edit Supplier'} onClose={() => { setMode(null); setSelected(null); }}>
+        <form onSubmit={save} className="grid gap-3">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Code *"><input name="code" className="ml-field w-full" required defaultValue={String(selected?.code ?? '')} /></Field>
+            <Field label="Name *"><input name="name" className="ml-field w-full" required defaultValue={String(selected?.name ?? '')} /></Field>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Contact Person"><input name="contactName" className="ml-field w-full" defaultValue={String(selected?.contactName ?? '')} /></Field>
+            <Field label="Phone"><input name="contactPhone" className="ml-field w-full" defaultValue={String(selected?.contactPhone ?? '')} /></Field>
+          </div>
+          <Field label="Email"><input name="contactEmail" type="email" className="ml-field w-full" defaultValue={String(selected?.contactEmail ?? '')} /></Field>
+          <Field label="Address"><input name="address" className="ml-field w-full" defaultValue={String(selected?.address ?? '')} /></Field>
+          <Field label="Payment Terms"><input name="paymentTerms" className="ml-field w-full" placeholder="e.g. Net 30" defaultValue={String(selected?.paymentTerms ?? '')} /></Field>
+          {formError && <p className="text-sm text-danger">{formError}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => { setMode(null); setSelected(null); }} className="rounded-md border border-border px-4 py-2 text-sm font-semibold">Cancel</button>
+            <button type="submit" disabled={loading} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-accent">{loading ? 'Saving…' : 'Save'}</button>
+          </div>
+        </form>
+      </Modal>
+    )}
+    {confirm && <ConfirmDialog message="Deactivate this supplier?" onConfirm={() => void del(confirm)} onCancel={() => setConfirm(null)} />}
+  </>;
+}
+
+// ---------------------------------------------------------------------------
+// Purchases Manager
+// ---------------------------------------------------------------------------
+function PurchasesManager({ accessToken }: { accessToken: string }) {
+  const [items, setItems] = useState<Array<Record<string, unknown>>>([]);
+  const [suppliers, setSuppliers] = useState<Array<{ uuid: string; name: string }>>([]);
+  const [mode, setMode] = useState<boolean>(false);
+  const [formError, setFormError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(async () => {
+    const [purchases, sups] = await Promise.all([shopApi.catalog.listPurchases(accessToken), shopApi.people.listSuppliers(accessToken)]);
+    setItems(purchases); setSuppliers(sups as Array<{ uuid: string; name: string }>);
+  }, [accessToken]);
+  useEffect(() => { void load(); }, [load]);
+
+  const save = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault(); setFormError(''); setLoading(true);
+    const fd = new FormData(e.currentTarget);
+    const body = { supplierUuid: fd.get('supplierUuid'), referenceNumber: fd.get('referenceNumber') || undefined, purchaseDate: fd.get('purchaseDate') || undefined, notes: fd.get('notes') || undefined, items: [] };
+    try {
+      await shopApi.request('/api/v1/purchases', { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      setMode(false); await load();
+    } catch (err) { setFormError(err instanceof Error ? err.message : 'Save failed'); }
+    finally { setLoading(false); }
+  };
+
+  return <>
+    <ManagerHeader title="Purchases" description="Purchase orders from suppliers." count={items.length} onNew={() => setMode(true)} />
+    <div className="ml-card mt-5 overflow-x-auto p-0">
+      <table className="ml-table w-full text-left text-sm">
+        <thead><tr>{['Reference','Supplier','Status','Total Amount','Purchase Date','Created'].map((h) => <th key={h} className="px-4 py-3 font-medium text-muted">{h}</th>)}</tr></thead>
+        <tbody>
+          {items.length === 0 ? <tr><td colSpan={6} className="px-4 py-10 text-center text-muted">No purchase orders yet.</td></tr>
+            : items.map((row, i) => (
+              <tr key={String(row.uuid ?? i)}>
+                <td className="px-4 py-3 font-mono text-xs">{display(row.referenceNumber)}</td>
+                <td className="px-4 py-3 font-medium">{display(row.supplierName)}</td>
+                <td className="px-4 py-3"><StatusBadge value={row.status} /></td>
+                <td className="px-4 py-3">{display(row.totalAmount)}</td>
+                <td className="px-4 py-3">{display(row.purchaseDate)}</td>
+                <td className="px-4 py-3 text-muted">{display(row.createdAt)}</td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </div>
+    {mode && (
+      <Modal title="New Purchase Order" onClose={() => setMode(false)}>
+        <form onSubmit={save} className="grid gap-3">
+          <Field label="Supplier *">
+            <select name="supplierUuid" className="ml-field w-full" required>
+              <option value="">Select supplier…</option>
+              {suppliers.map((s) => <option key={s.uuid} value={s.uuid}>{s.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Reference Number"><input name="referenceNumber" className="ml-field w-full" placeholder="e.g. PO-2026-001" /></Field>
+          <Field label="Purchase Date"><input name="purchaseDate" type="date" className="ml-field w-full" defaultValue={new Date().toISOString().slice(0, 10)} /></Field>
+          <Field label="Notes"><input name="notes" className="ml-field w-full" /></Field>
+          <p className="rounded-md border border-border bg-surface-muted px-3 py-2 text-xs text-muted">Add line items after creating the order by going to the purchase details.</p>
+          {formError && <p className="text-sm text-danger">{formError}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setMode(false)} className="rounded-md border border-border px-4 py-2 text-sm font-semibold">Cancel</button>
+            <button type="submit" disabled={loading} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-accent">{loading ? 'Saving…' : 'Create Order'}</button>
+          </div>
+        </form>
+      </Modal>
+    )}
+  </>;
+}
+
+// ---------------------------------------------------------------------------
+// Users Manager (with role management)
+// ---------------------------------------------------------------------------
+function UsersManager({ accessToken }: { accessToken: string }) {
+  const [items, setItems] = useState<Array<Record<string, unknown>>>([]);
+  const [roles, setRoles] = useState<Array<{ uuid: string; name: string; description?: string }>>([]);
+  const [selected, setSelected] = useState<Record<string, unknown> | null>(null);
+  const [mode, setMode] = useState<'create' | 'edit' | 'roles' | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [formError, setFormError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(async () => {
+    const [users, roleList] = await Promise.all([shopApi.admin.listUsers(accessToken), shopApi.admin.listRoles(accessToken)]);
+    setItems(users); setRoles(roleList);
+  }, [accessToken]);
+  useEffect(() => { void load(); }, [load]);
+
+  const saveUser = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault(); setFormError(''); setLoading(true);
+    const fd = new FormData(e.currentTarget);
+    try {
+      if (mode === 'create') {
+        await shopApi.request('/api/v1/users', { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ username: fd.get('username'), displayName: fd.get('displayName'), staffCode: fd.get('staffCode') || undefined, password: fd.get('password'), roleUuid: fd.get('roleUuid') || undefined }) });
+      } else {
+        await shopApi.request(`/api/v1/users/${selected?.uuid}`, { method: 'PATCH', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ displayName: fd.get('displayName'), staffCode: fd.get('staffCode') || undefined, status: fd.get('status') }) });
+      }
+      setMode(null); setSelected(null); await load();
+    } catch (err) { setFormError(err instanceof Error ? err.message : 'Save failed'); }
+    finally { setLoading(false); }
+  };
+
+  const assignRole = async (userUuid: string, roleUuid: string) => {
+    await shopApi.request(`/api/v1/users/${userUuid}/roles`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ roleUuid }) });
+    await load();
+  };
+
+  const removeRole = async (userUuid: string, roleUuid: string) => {
+    await shopApi.request(`/api/v1/users/${userUuid}/roles/${roleUuid}`, { method: 'DELETE', headers: { Authorization: `Bearer ${accessToken}` } });
+    await load();
+  };
+
+  const deactivate = async (uuid: string) => {
+    await shopApi.request(`/api/v1/users/${uuid}`, { method: 'DELETE', headers: { Authorization: `Bearer ${accessToken}` } });
+    setConfirm(null); await load();
+  };
+
+  const userRoles = (row: Record<string, unknown>): string[] => String(row.roles ?? '').split(',').map((r) => r.trim()).filter(Boolean);
+  const userRoleUuids = (row: Record<string, unknown>): string[] => {
+    const names = userRoles(row);
+    return roles.filter((r) => names.includes(r.name)).map((r) => r.uuid);
+  };
+
+  return <>
+    <ManagerHeader title="Users & Roles" description="Staff accounts and role assignments." count={items.length} onNew={() => { setSelected(null); setMode('create'); }} />
+    <div className="ml-card mt-5 overflow-x-auto p-0">
+      <table className="ml-table w-full text-left text-sm">
+        <thead><tr>{['Display Name','Username','Staff Code','Roles','Status','Password Change','Actions'].map((h) => <th key={h} className="px-4 py-3 font-medium text-muted">{h}</th>)}</tr></thead>
+        <tbody>
+          {items.length === 0 ? <tr><td colSpan={7} className="px-4 py-10 text-center text-muted">No users yet.</td></tr>
+            : items.map((row) => (
+              <tr key={String(row.uuid)}>
+                <td className="px-4 py-3 font-medium">{display(row.displayName)}</td>
+                <td className="px-4 py-3 font-mono text-xs">{display(row.username)}</td>
+                <td className="px-4 py-3 text-muted">{display(row.staffCode)}</td>
+                <td className="px-4 py-3">{display(row.roles) || <span className="text-muted italic">No role</span>}</td>
+                <td className="px-4 py-3"><StatusBadge value={row.status} /></td>
+                <td className="px-4 py-3"><BoolBadge value={row.forcePasswordChange} trueLabel="Required" falseLabel="No" /></td>
+                <td className="px-4 py-3">
+                  <div className="flex gap-2">
+                    <button onClick={() => { setSelected(row); setMode('edit'); }} className="rounded-md border border-border px-2 py-1 text-xs font-semibold hover:bg-surface-muted">Edit</button>
+                    <button onClick={() => { setSelected(row); setMode('roles'); }} className="rounded-md border border-border px-2 py-1 text-xs font-semibold hover:bg-surface-muted">Roles</button>
+                    <button onClick={() => setConfirm(String(row.uuid))} className="rounded-md border border-danger/30 px-2 py-1 text-xs font-semibold text-danger hover:bg-danger/10">Deactivate</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </div>
+
+    {(mode === 'create' || mode === 'edit') && (
+      <Modal title={mode === 'create' ? 'New User' : `Edit: ${String(selected?.displayName ?? '')}`} onClose={() => { setMode(null); setSelected(null); }}>
+        <form onSubmit={saveUser} className="grid gap-3">
+          <Field label="Display Name *"><input name="displayName" className="ml-field w-full" required defaultValue={String(selected?.displayName ?? '')} /></Field>
+          {mode === 'create' && <Field label="Username *"><input name="username" className="ml-field w-full" required placeholder="lowercase, no spaces" /></Field>}
+          <Field label="Staff Code"><input name="staffCode" className="ml-field w-full" defaultValue={String(selected?.staffCode ?? '')} /></Field>
+          {mode === 'create' && <Field label="Password *"><input name="password" type="password" className="ml-field w-full" required minLength={8} /></Field>}
+          {mode === 'create' && (
+            <Field label="Initial Role">
+              <select name="roleUuid" className="ml-field w-full">
+                <option value="">— none —</option>
+                {roles.map((r) => <option key={r.uuid} value={r.uuid}>{r.name}</option>)}
+              </select>
+            </Field>
+          )}
+          {mode === 'edit' && (
+            <Field label="Status">
+              <select name="status" className="ml-field w-full" defaultValue={String(selected?.status ?? 'active')}>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+                <option value="suspended">Suspended</option>
+              </select>
+            </Field>
+          )}
+          {formError && <p className="text-sm text-danger">{formError}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => { setMode(null); setSelected(null); }} className="rounded-md border border-border px-4 py-2 text-sm font-semibold">Cancel</button>
+            <button type="submit" disabled={loading} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-accent">{loading ? 'Saving…' : 'Save'}</button>
+          </div>
+        </form>
+      </Modal>
+    )}
+
+    {mode === 'roles' && selected && (
+      <Modal title={`Roles: ${String(selected.displayName ?? '')}`} onClose={() => { setMode(null); setSelected(null); }}>
+        <div className="grid gap-3">
+          <p className="text-sm text-muted">Current roles assigned to this user. Roles determine what permissions they have.</p>
+          <div className="grid gap-2">
+            {roles.map((role) => {
+              const assigned = userRoleUuids(selected).includes(role.uuid);
+              return (
+                <div key={role.uuid} className="flex items-center justify-between rounded-md border border-border px-3 py-2">
+                  <div>
+                    <p className="text-sm font-semibold">{role.name}</p>
+                    {role.description && <p className="text-xs text-muted">{role.description}</p>}
+                  </div>
+                  {assigned
+                    ? <button onClick={() => void removeRole(String(selected.uuid), role.uuid)} className="rounded-md border border-danger/30 px-3 py-1 text-xs font-semibold text-danger hover:bg-danger/10">Remove</button>
+                    : <button onClick={() => void assignRole(String(selected.uuid), role.uuid)} className="rounded-md border border-border px-3 py-1 text-xs font-semibold text-primary hover:bg-surface-muted">Assign</button>
+                  }
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex justify-end pt-2">
+            <button onClick={() => { setMode(null); setSelected(null); void load(); }} className="rounded-md border border-border px-4 py-2 text-sm font-semibold">Done</button>
+          </div>
+        </div>
+      </Modal>
+    )}
+
+    {confirm && <ConfirmDialog message="Deactivate this user? They will no longer be able to log in." onConfirm={() => void deactivate(confirm)} onCancel={() => setConfirm(null)} />}
+  </>;
+}
+
+// ---------------------------------------------------------------------------
+// Legacy UsersView (kept for backward compatibility)
+// ---------------------------------------------------------------------------
+function UsersView({ rows }: { rows: Array<Record<string, unknown>> }) {
+  return <ListView title="Users" description="Staff accounts." columns={['displayName','username','staffCode','roles','status','forcePasswordChange']} rows={rows} />;
 }
 
 
@@ -527,6 +1044,10 @@ function createShopApi(): ShopApi {
     admin: {
       listUsers: (accessToken: string) =>
         request<Array<Record<string, unknown>>>('/api/v1/users', { headers: withAuth(accessToken) }),
+      listRoles: (accessToken: string) =>
+        request<Array<{ uuid: string; name: string; description?: string }>>('/api/v1/roles', { headers: withAuth(accessToken) }),
     },
+    // Expose the raw request helper for CRUD mutations inside manager components
+    request: request as <T = unknown>(path: string, init?: RequestInit) => Promise<T>,
   };
 }

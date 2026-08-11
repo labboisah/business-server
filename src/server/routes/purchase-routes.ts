@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ShopApplication } from '../../services/application/shop-application';
+import { authorizeLocalApiRequest } from '../authorization';
 
 const createSupplierSchema = z.object({
   code: z.string().min(1),
@@ -165,5 +166,34 @@ export async function registerPurchaseRoutes(server: FastifyInstance, app: ShopA
     const query = paymentSearchSchema.parse(request.query ?? {});
     const returns = app.services.purchases.listPurchaseReturns(query);
     return { success: true, data: returns, meta: {} };
+  });
+
+  server.patch('/api/v1/suppliers/:supplierUuid', async (request, reply) => {
+    const authorized = await authorizeLocalApiRequest(request, reply, app, ['inventory.manage_products']);
+    if (!authorized) return;
+    const { supplierUuid } = request.params as { supplierUuid: string };
+    const body = createSupplierSchema.partial().parse(request.body);
+    const now = new Date().toISOString();
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    if (body.name !== undefined) { sets.push('name = ?'); values.push(body.name); }
+    if (body.contactName !== undefined) { sets.push('contact_name = ?'); values.push(body.contactName ?? null); }
+    if (body.contactPhone !== undefined) { sets.push('contact_phone = ?'); values.push(body.contactPhone ?? null); }
+    if (body.contactEmail !== undefined) { sets.push('contact_email = ?'); values.push(body.contactEmail ?? null); }
+    if (body.address !== undefined) { sets.push('address = ?'); values.push(body.address ?? null); }
+    if (body.paymentTerms !== undefined) { sets.push('payment_terms = ?'); values.push(body.paymentTerms ?? null); }
+    if (sets.length === 0) return reply.code(400).send({ success: false, error: { code: 'NO_CHANGES', message: 'No updatable fields provided.' } });
+    sets.push('updated_at = ?'); values.push(now); values.push(supplierUuid);
+    app.database.sqlite.prepare(`UPDATE suppliers SET ${sets.join(', ')} WHERE uuid = ?`).run(...values);
+    const updated = app.database.sqlite.prepare('SELECT uuid, code, name, contact_name AS contactName, contact_phone AS contactPhone, contact_email AS contactEmail, address FROM suppliers WHERE uuid = ?').get(supplierUuid);
+    return { success: true, data: updated ?? null, meta: {} };
+  });
+
+  server.delete('/api/v1/suppliers/:supplierUuid', async (request, reply) => {
+    const authorized = await authorizeLocalApiRequest(request, reply, app, ['inventory.manage_products']);
+    if (!authorized) return;
+    const { supplierUuid } = request.params as { supplierUuid: string };
+    app.database.sqlite.prepare("UPDATE suppliers SET status = 'inactive', updated_at = ? WHERE uuid = ?").run(new Date().toISOString(), supplierUuid);
+    return { success: true, data: { deactivated: true }, meta: {} };
   });
 }

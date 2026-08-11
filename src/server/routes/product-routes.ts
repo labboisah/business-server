@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ShopApplication } from '../../services/application/shop-application';
+import { authorizeLocalApiRequest } from '../authorization';
 
 const categorySchema = z.object({
   name: z.string().min(1),
@@ -128,5 +129,36 @@ export async function registerProductRoutes(server: FastifyInstance, app: ShopAp
       return reply.code(404).send({ success: false, error: { code: 'NOT_FOUND', message: 'Product not found' } });
     }
     return { success: true, data: prices, meta: {} };
+  });
+
+  server.put('/api/v1/products/:uuid', async (request, reply) => {
+    const authorized = await authorizeLocalApiRequest(request, reply, app, ['inventory.manage_products']);
+    if (!authorized) return;
+    const uuid = (request.params as any).uuid;
+    const body = productSchema.partial().parse(request.body);
+    const now = new Date().toISOString();
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    if (body.name !== undefined) { sets.push('name = ?'); values.push(body.name); }
+    if (body.description !== undefined) { sets.push('description = ?'); values.push(body.description ?? null); }
+    if (body.categoryUuid !== undefined) { sets.push('category_uuid = ?'); values.push(body.categoryUuid ?? null); }
+    if (body.retailPrice !== undefined) { sets.push('retail_price = ?'); values.push(body.retailPrice ?? null); }
+    if (body.costPrice !== undefined) { sets.push('cost_price = ?'); values.push(body.costPrice ?? null); }
+    if (body.reorderLevel !== undefined) { sets.push('reorder_level = ?'); values.push(body.reorderLevel ?? null); }
+    if (body.active !== undefined) { sets.push('active = ?'); values.push(body.active ? '1' : '0'); }
+    if (sets.length === 0) return reply.code(400).send({ success: false, error: { code: 'NO_CHANGES', message: 'No updatable fields provided.' } });
+    sets.push('updated_at = ?'); values.push(now); values.push(uuid);
+    app.database.sqlite.prepare(`UPDATE products SET ${sets.join(', ')} WHERE uuid = ?`).run(...values);
+    const updated = app.database.sqlite.prepare('SELECT uuid, sku, name, description, retail_price AS retailPrice, cost_price AS costPrice, reorder_level AS reorderLevel, active, is_service AS isService FROM products WHERE uuid = ?').get(uuid);
+    if (!updated) return reply.code(404).send({ success: false, error: { code: 'NOT_FOUND', message: 'Product not found' } });
+    return { success: true, data: updated, meta: {} };
+  });
+
+  server.delete('/api/v1/products/:uuid', async (request, reply) => {
+    const authorized = await authorizeLocalApiRequest(request, reply, app, ['inventory.manage_products']);
+    if (!authorized) return;
+    const uuid = (request.params as any).uuid;
+    app.database.sqlite.prepare("UPDATE products SET active = '0', updated_at = ? WHERE uuid = ?").run(new Date().toISOString(), uuid);
+    return { success: true, data: { deactivated: true }, meta: {} };
   });
 }
