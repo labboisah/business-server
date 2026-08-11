@@ -186,9 +186,11 @@ function ActivationPage({ activation, onActivated }: { activation?: ActivationSt
     setBusy('activate');
     setMessage(undefined);
     try {
-      const result = await shopApi.activation.complete({ activationCode, platformBaseUrl });
+      const result = await shopApi.activation.complete({ activationCode, platformBaseUrl: platformUrl });
       if (!result.success) { setMessage(result.reason ?? 'Activation was not accepted.'); return; }
       await onActivated();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'An unexpected error occurred during activation.');
     } finally {
       setBusy(undefined);
     }
