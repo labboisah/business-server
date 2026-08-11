@@ -194,6 +194,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
 
   if (devServerUrl) {
     await mainWindow.loadURL(devServerUrl);
+    mainWindow.webContents.openDevTools();
   } else {
     await mainWindow.loadFile(join(__dirname, `../renderer/${rendererName}/index.html`));
   }

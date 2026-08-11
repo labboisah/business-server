@@ -57,6 +57,7 @@ export function App() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string>();
+  const [activation, setActivation] = useState<ActivationStatus>();
   const [activationLoading, setActivationLoading] = useState(true);
   const [dashboard, setDashboard] = useState<Record<string, unknown>>({});
   const [performance, setPerformance] = useState<Array<Record<string, unknown>>>([]);
