@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { clientDevices, devicePairingCodes, deviceConnectionLogs } from '../database/schema';
 import type { ShopDatabase } from '../database/sqlite';
 import { DrizzleRepository } from './base-repository';
@@ -16,7 +17,7 @@ export class ClientDeviceRepository extends DrizzleRepository {
   }
 
   findByUuid(uuid: string) {
-    return this.db.select().from(clientDevices).where(clientDevices.uuid.eq(uuid)).get();
+    return this.db.select().from(clientDevices).where(eq(clientDevices.uuid, uuid)).get();
   }
 
   list() {
@@ -25,12 +26,12 @@ export class ClientDeviceRepository extends DrizzleRepository {
 
   approve(uuid: string) {
     const now = new Date().toISOString();
-    this.db.update(clientDevices).set({ status: 'authorized', pairedAt: now, updatedAt: now }).where(clientDevices.uuid.eq(uuid)).run();
+    this.db.update(clientDevices).set({ status: 'authorized', pairedAt: now, updatedAt: now }).where(eq(clientDevices.uuid, uuid)).run();
   }
 
   revoke(uuid: string) {
     const now = new Date().toISOString();
-    this.db.update(clientDevices).set({ status: 'revoked', updatedAt: now }).where(clientDevices.uuid.eq(uuid)).run();
+    this.db.update(clientDevices).set({ status: 'revoked', updatedAt: now }).where(eq(clientDevices.uuid, uuid)).run();
   }
 
   createPairingCode(code: string, deviceUuid?: string, expiresAt?: string) {
@@ -41,7 +42,7 @@ export class ClientDeviceRepository extends DrizzleRepository {
   }
 
   findPairingCode(code: string) {
-    return this.db.select().from(devicePairingCodes).where(devicePairingCodes.code.eq(code)).get();
+    return this.db.select().from(devicePairingCodes).where(eq(devicePairingCodes.code, code)).get();
   }
 
   recordConnectionLog(deviceUuid: string, connectionType: string, success: boolean, details?: string) {

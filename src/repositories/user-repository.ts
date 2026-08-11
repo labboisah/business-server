@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { users } from '../database/schema';
 import type { ShopDatabase } from '../database/sqlite';
 import { DrizzleRepository } from './base-repository';
@@ -48,7 +49,7 @@ export class UserRepository extends DrizzleRepository {
   }
 
   findByUsername(username: string): UserRecord | null {
-    return this.db.select().from(users).where(users.username.eq(username)).get();
+    return this.db.select().from(users).where(eq(users.username, username)).get();
   }
 
   findByIdentity(identity: string): UserRecord | null {
@@ -72,7 +73,7 @@ export class UserRepository extends DrizzleRepository {
   }
 
   findByUuid(uuid: string): UserRecord | null {
-    return this.db.select().from(users).where(users.uuid.eq(uuid)).get();
+    return this.db.select().from(users).where(eq(users.uuid, uuid)).get();
   }
 
   count(): number {
@@ -82,11 +83,11 @@ export class UserRepository extends DrizzleRepository {
 
   updatePassword(userUuid: string, passwordHash: string) {
     const updatedAt = new Date().toISOString();
-    this.db.update(users).set({ passwordHash, forcePasswordChange: '0', updatedAt }).where(users.uuid.eq(userUuid)).run();
+    this.db.update(users).set({ passwordHash, forcePasswordChange: '0', updatedAt }).where(eq(users.uuid, userUuid)).run();
   }
 
   setForcePasswordChange(userUuid: string, required: boolean) {
     const updatedAt = new Date().toISOString();
-    this.db.update(users).set({ forcePasswordChange: required ? '1' : '0', updatedAt }).where(users.uuid.eq(userUuid)).run();
+    this.db.update(users).set({ forcePasswordChange: required ? '1' : '0', updatedAt }).where(eq(users.uuid, userUuid)).run();
   }
 }

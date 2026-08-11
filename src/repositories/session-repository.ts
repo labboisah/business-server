@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import argon2 from 'argon2';
+import { eq } from 'drizzle-orm';
 import { userSessions } from '../database/schema';
 import type { ShopDatabase } from '../database/sqlite';
 import { DrizzleRepository } from './base-repository';
@@ -18,16 +19,16 @@ export class SessionRepository extends DrizzleRepository {
 
   revoke(sessionUuid: string) {
     const now = new Date().toISOString();
-    this.db.update(userSessions).set({ revokedAt: now, updatedAt: now }).where(userSessions.uuid.eq(sessionUuid)).run();
+    this.db.update(userSessions).set({ revokedAt: now, updatedAt: now }).where(eq(userSessions.uuid, sessionUuid)).run();
   }
 
   revokeByUser(userUuid: string) {
     const now = new Date().toISOString();
-    this.db.update(userSessions).set({ revokedAt: now, updatedAt: now }).where(userSessions.userUuid.eq(userUuid)).run();
+    this.db.update(userSessions).set({ revokedAt: now, updatedAt: now }).where(eq(userSessions.userUuid, userUuid)).run();
   }
 
   findByUuid(sessionUuid: string) {
-    return this.db.select().from(userSessions).where(userSessions.uuid.eq(sessionUuid)).get();
+    return this.db.select().from(userSessions).where(eq(userSessions.uuid, sessionUuid)).get();
   }
 
   rotateRefreshToken(sessionUuid: string, refreshTokenHash: string, expiresAt: string) {
@@ -35,7 +36,7 @@ export class SessionRepository extends DrizzleRepository {
     this.db
       .update(userSessions)
       .set({ refreshTokenHash, expiresAt, updatedAt: now, revokedAt: null })
-      .where(userSessions.uuid.eq(sessionUuid))
+      .where(eq(userSessions.uuid, sessionUuid))
       .run();
   }
 

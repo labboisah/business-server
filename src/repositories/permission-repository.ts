@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { permissions } from '../database/schema';
 import type { ShopDatabase } from '../database/sqlite';
 import { DrizzleRepository } from './base-repository';
@@ -16,6 +17,6 @@ export class PermissionRepository extends DrizzleRepository {
   }
 
   findByKey(key: string) {
-    return this.db.select().from(permissions).where(permissions.key.eq(key)).get();
+    return this.db.select().from(permissions).where(eq(permissions.key, key)).get();
   }
 }

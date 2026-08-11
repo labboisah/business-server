@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
+import { eq } from 'drizzle-orm';
 import { appInstallation } from '../database/schema';
 import type { ShopDatabase } from '../database/sqlite';
 import { DrizzleRepository } from './base-repository';
@@ -141,7 +142,7 @@ export class InstallationRepository extends DrizzleRepository {
     this.db
       .update(appInstallation)
       .set({ ...activation, updatedAt })
-      .where(appInstallation.uuid.eq(record.uuid))
+      .where(eq(appInstallation.uuid, record.uuid))
       .run();
 
     return { ...record, ...activation, updatedAt };

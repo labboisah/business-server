@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { eq, or } from 'drizzle-orm';
 import { stockMovements, stocks, warehouses } from '../database/schema';
 import type { ShopDatabase } from '../database/sqlite';
 import { DrizzleRepository } from './base-repository';
@@ -84,16 +85,16 @@ export class InventoryRepository extends DrizzleRepository {
       reservedQuantity: reservedQuantity ?? null,
     };
 
-    this.db.update(stocks).set(updates).where(stocks.uuid.eq(stockUuid)).run();
+    this.db.update(stocks).set(updates).where(eq(stocks.uuid, stockUuid)).run();
   }
 
   listStocks(productUuid?: string, warehouseUuid?: string) {
     let query = this.db.select().from(stocks);
     if (productUuid) {
-      query = query.where(stocks.productUuid.eq(productUuid));
+      query = query.where(eq(stocks.productUuid, productUuid));
     }
     if (warehouseUuid) {
-      query = query.where(stocks.warehouseUuid.eq(warehouseUuid));
+      query = query.where(eq(stocks.warehouseUuid, warehouseUuid));
     }
     return query.all();
   }
@@ -120,10 +121,10 @@ export class InventoryRepository extends DrizzleRepository {
   listStockMovements(productUuid?: string, warehouseUuid?: string) {
     let query = this.db.select().from(stockMovements);
     if (productUuid) {
-      query = query.where(stockMovements.productUuid.eq(productUuid));
+      query = query.where(eq(stockMovements.productUuid, productUuid));
     }
     if (warehouseUuid) {
-      query = query.where(stockMovements.fromWarehouseUuid.eq(warehouseUuid).or(stockMovements.toWarehouseUuid.eq(warehouseUuid)));
+      query = query.where(or(eq(stockMovements.fromWarehouseUuid, warehouseUuid), eq(stockMovements.toWarehouseUuid, warehouseUuid)));
     }
     return query.all();
   }

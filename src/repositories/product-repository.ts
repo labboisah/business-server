@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { eq, like, or } from 'drizzle-orm';
 import {
   brands,
   productBarcodes,
@@ -166,18 +167,18 @@ export class ProductRepository extends DrizzleRepository {
   }
 
   findByUuid(uuid: string) {
-    return this.db.select().from(products).where(products.uuid.eq(uuid)).get();
+    return this.db.select().from(products).where(eq(products.uuid, uuid)).get();
   }
 
   findBySku(sku: string) {
-    return this.db.select().from(products).where(products.sku.eq(sku)).get();
+    return this.db.select().from(products).where(eq(products.sku, sku)).get();
   }
 
   listProducts(search?: string) {
     const query = this.db.select().from(products);
     if (search && search.length > 0) {
       return query
-        .where(products.name.like(`%${search}%`).or(products.sku.like(`%${search}%`)))
+        .where(or(like(products.name, `%${search}%`), like(products.sku, `%${search}%`)))
         .all();
     }
 
@@ -201,7 +202,7 @@ export class ProductRepository extends DrizzleRepository {
   listProductUnits(productUuid?: string) {
     const query = this.db.select().from(productUnits);
     if (productUuid) {
-      return query.where(productUnits.productUuid.eq(productUuid)).all();
+      return query.where(eq(productUnits.productUuid, productUuid)).all();
     }
 
     return query.all();
@@ -221,7 +222,7 @@ export class ProductRepository extends DrizzleRepository {
   }
 
   findByBarcode(barcode: string) {
-    return this.db.select().from(productBarcodes).where(productBarcodes.barcode.eq(barcode)).get();
+    return this.db.select().from(productBarcodes).where(eq(productBarcodes.barcode, barcode)).get();
   }
 
   createPrice(productUuid: string, priceType: string, amount: string, currency?: string, effectiveFrom?: string) {
@@ -241,7 +242,7 @@ export class ProductRepository extends DrizzleRepository {
   }
 
   listPrices(productUuid: string) {
-    return this.db.select().from(productPrices).where(productPrices.productUuid.eq(productUuid)).all();
+    return this.db.select().from(productPrices).where(eq(productPrices.productUuid, productUuid)).all();
   }
 
   recordPriceHistory(productUuid: string, oldAmount: string | null, newAmount: string, changedBy?: string) {
@@ -277,7 +278,7 @@ export class ProductRepository extends DrizzleRepository {
   listBatches(productUuid?: string) {
     const query = this.db.select().from(productBatches);
     if (productUuid) {
-      return query.where(productBatches.productUuid.eq(productUuid)).all();
+      return query.where(eq(productBatches.productUuid, productUuid)).all();
     }
     return query.all();
   }
@@ -300,7 +301,7 @@ export class ProductRepository extends DrizzleRepository {
   listSerialNumbers(productUuid?: string) {
     const query = this.db.select().from(productSerialNumbers);
     if (productUuid) {
-      return query.where(productSerialNumbers.productUuid.eq(productUuid)).all();
+      return query.where(eq(productSerialNumbers.productUuid, productUuid)).all();
     }
     return query.all();
   }

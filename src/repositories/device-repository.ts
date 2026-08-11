@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { devices } from '../database/schema';
 import type { ShopDatabase } from '../database/sqlite';
 import { DrizzleRepository } from './base-repository';
@@ -32,7 +33,7 @@ export class DeviceRepository extends DrizzleRepository {
   }
 
   async findByUuid(deviceUuid: string) {
-    return this.db.select().from(devices).where(devices.uuid.eq(deviceUuid)).get();
+    return this.db.select().from(devices).where(eq(devices.uuid, deviceUuid)).get();
   }
 
   async approveDevice(deviceUuid: string) {
@@ -41,7 +42,7 @@ export class DeviceRepository extends DrizzleRepository {
     this.db
       .update(devices)
       .set({ status: 'paired', pairedAt: now, updatedAt: now })
-      .where(devices.uuid.eq(deviceUuid))
+      .where(eq(devices.uuid, deviceUuid))
       .run();
   }
 }

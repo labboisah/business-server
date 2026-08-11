@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { roles, rolePermissions, userRoles } from '../database/schema';
 import type { ShopDatabase } from '../database/sqlite';
 import { DrizzleRepository } from './base-repository';
@@ -16,7 +17,7 @@ export class RoleRepository extends DrizzleRepository {
   }
 
   findByName(name: string) {
-    return this.db.select().from(roles).where(roles.name.eq(name)).get();
+    return this.db.select().from(roles).where(eq(roles.name, name)).get();
   }
 
   assignPermission(roleUuid: string, permissionUuid: string) {

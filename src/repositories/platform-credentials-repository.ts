@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { platformCredentials } from '../database/schema';
 import type { ShopDatabase } from '../database/sqlite';
 import { DrizzleRepository } from './base-repository';
@@ -24,6 +25,6 @@ export class PlatformCredentialsRepository extends DrizzleRepository {
   }
 
   revokeCredentials(installationUuid: string): void {
-    this.db.delete(platformCredentials).where(platformCredentials.installationUuid.eq(installationUuid)).run();
+    this.db.delete(platformCredentials).where(eq(platformCredentials.installationUuid, installationUuid)).run();
   }
 }
