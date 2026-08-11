@@ -931,7 +931,8 @@ function UsersView({ rows }: { rows: Array<Record<string, unknown>> }) {
 
 
 function createShopApi(): ShopApi {
-  if (window.marketlensShop) return window.marketlensShop;
+  // Always use HTTP — the Vite proxy forwards /api/* to Fastify in Electron,
+  // and the preload IPC API doesn't expose the new catalog/admin/people methods.
 
   const configuredApiBaseUrl = (import.meta.env.VITE_SHOP_LOCAL_API_BASE_URL as string | undefined)?.trim().replace(/\/$/, '');
   const apiBaseUrl = configuredApiBaseUrl ?? '';
@@ -1005,8 +1006,8 @@ function createShopApi(): ShopApi {
       }),
     },
     synchronization: {
-      status: unavailable,
-      retry: unavailable,
+      status: (accessToken: string) => request<Record<string, unknown>>('/api/v1/system/status', { headers: withAuth(accessToken) }),
+      retry: (accessToken: string, queueUuid?: string) => request<void>('/api/v1/sync/retry', { method: 'POST', headers: withAuth(accessToken), body: JSON.stringify({ queueUuid }) }),
     },
     backup: {
       create: unavailable,

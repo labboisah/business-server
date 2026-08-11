@@ -79,15 +79,18 @@ export async function authorizeLocalApiRequest(
   const headerDeviceUuid = String(request.headers['x-marketlens-device-uuid'] ?? '').trim();
   const requireDevice = options.requireDevice ?? true;
   if (requireDevice) {
-    if (!headerDeviceUuid || !session.deviceUuid || session.deviceUuid !== headerDeviceUuid) {
-      reply.code(403).send({ success: false, error: { code: 'DEVICE_AUTHORIZATION_REQUIRED', message: 'This workstation device is not authorized' } });
-      return undefined;
-    }
+    // Sessions created without a device (e.g. Shop Server's own UI) bypass the device check
+    if (session.deviceUuid !== null) {
+      if (!headerDeviceUuid || session.deviceUuid !== headerDeviceUuid) {
+        reply.code(403).send({ success: false, error: { code: 'DEVICE_AUTHORIZATION_REQUIRED', message: 'This workstation device is not authorized' } });
+        return undefined;
+      }
 
-    const device = app.database.sqlite.prepare('SELECT uuid, status FROM client_devices WHERE uuid = ? LIMIT 1').get(headerDeviceUuid) as { uuid: string; status: string } | undefined;
-    if (!device || device.status !== 'authorized') {
-      reply.code(403).send({ success: false, error: { code: 'DEVICE_AUTHORIZATION_REQUIRED', message: 'This workstation device is not authorized' } });
-      return undefined;
+      const device = app.database.sqlite.prepare('SELECT uuid, status FROM client_devices WHERE uuid = ? LIMIT 1').get(headerDeviceUuid) as { uuid: string; status: string } | undefined;
+      if (!device || device.status !== 'authorized') {
+        reply.code(403).send({ success: false, error: { code: 'DEVICE_AUTHORIZATION_REQUIRED', message: 'This workstation device is not authorized' } });
+        return undefined;
+      }
     }
   }
 
