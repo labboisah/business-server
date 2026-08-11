@@ -9,9 +9,9 @@ export class SessionRepository extends DrizzleRepository {
     super(db);
   }
 
-  create(userUuid: string, deviceUuid: string | null, accessTokenHash: string, refreshTokenHash: string, expiresAt: string) {
+  create(sessionUuid: string, userUuid: string, deviceUuid: string | null, accessTokenHash: string, refreshTokenHash: string, expiresAt: string) {
     const now = new Date().toISOString();
-    const s = { uuid: randomUUID(), userUuid, deviceUuid, accessTokenHash, refreshTokenHash, expiresAt, createdAt: now, updatedAt: now, revokedAt: null };
+    const s = { uuid: sessionUuid, userUuid, deviceUuid, accessTokenHash, refreshTokenHash, expiresAt, createdAt: now, updatedAt: now, revokedAt: null };
     this.db.insert(userSessions).values(s).run();
     return s;
   }

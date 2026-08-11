@@ -57,7 +57,6 @@ export function App() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string>();
-  const [activation, setActivation] = useState<ActivationStatus>();
   const [activationLoading, setActivationLoading] = useState(true);
   const [dashboard, setDashboard] = useState<Record<string, unknown>>({});
   const [performance, setPerformance] = useState<Array<Record<string, unknown>>>([]);
@@ -139,6 +138,15 @@ export function App() {
     setAccessToken(result.accessToken);
   }
 
+  async function logout() {
+    try {
+      await shopApi.request('/api/v1/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${accessToken ?? ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+    } catch { /* session may already be expired */ }
+    setAccessToken(undefined);
+    setPassword('');
+    setError(undefined);
+  }
+
   const activated = activation?.status === 'activated' || activation?.status === 'ready';
   if (activationLoading) return <LoadingScreen />;
   if (!activated) return <ActivationPage activation={activation} onActivated={loadActivation} />;
@@ -159,6 +167,7 @@ export function App() {
             <span className="rounded-md border border-border bg-surface-muted px-3 py-2 text-sm font-medium text-muted">{activation?.branchName ?? 'Main Branch'}</span>
             <ServerConnectionIndicator state="connected" />
             <SynchronizationStatusIndicator state="delayed" />
+            <button onClick={() => void logout()} className="rounded-md border border-border px-3 py-2 text-sm font-semibold text-muted hover:bg-surface-muted hover:text-danger transition">Sign out</button>
           </div>
         </div>
       </header>

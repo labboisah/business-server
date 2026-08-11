@@ -102,7 +102,7 @@ export class AuthenticationService {
       : 24 * 60 * 60 * 1000;
     const expiresAt = new Date(Date.now() + refreshExpiryMs).toISOString();
 
-    this.sessions.create(user.uuid, input.deviceUuid ?? null, accessHash, refreshHash, expiresAt);
+    this.sessions.create(sessionUuid, user.uuid, input.deviceUuid ?? null, accessHash, refreshHash, expiresAt);
 
     this.auditLogs.record({
       actorUserUuid: user.uuid,
