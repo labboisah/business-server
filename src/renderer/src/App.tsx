@@ -54,6 +54,7 @@ export function App() {
   const [activeView, setActiveView] = useState<View>('dashboard');
   const [selectedReport, setSelectedReport] = useState(reports[0]);
   const [accessToken, setAccessToken] = useState<string>();
+  const [refreshToken, setRefreshToken] = useState<string>();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string>();
@@ -137,13 +138,17 @@ export function App() {
     const result = await shopApi.authentication.login(username, password);
     if (!result.authenticated || !result.accessToken) { setError('Login was rejected or this account lacks access.'); return; }
     setAccessToken(result.accessToken);
+    if (result.refreshToken) setRefreshToken(result.refreshToken);
+    shopApi.setSession(result.accessToken, result.refreshToken ?? '', () => { setAccessToken(undefined); setRefreshToken(undefined); setError('Session expired. Please sign in again.'); });
   }
 
   async function logout() {
     try {
-      await shopApi.request('/api/v1/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${accessToken ?? ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      await shopApi.request('/api/v1/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${accessToken ?? ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken }) });
     } catch { /* session may already be expired */ }
+    shopApi.clearSession();
     setAccessToken(undefined);
+    setRefreshToken(undefined);
     setPassword('');
     setError(undefined);
   }
@@ -940,13 +945,19 @@ function UsersView({ rows }: { rows: Array<Record<string, unknown>> }) {
 }
 
 
-function createShopApi(): ShopApi {
+function createShopApi() {
   // Always use HTTP — the Vite proxy forwards /api/* to Fastify in Electron,
   // and the preload IPC API doesn't expose the new catalog/admin/people methods.
 
   const configuredApiBaseUrl = (import.meta.env.VITE_SHOP_LOCAL_API_BASE_URL as string | undefined)?.trim().replace(/\/$/, '');
   const apiBaseUrl = configuredApiBaseUrl ?? '';
-  const request = async <T,>(path: string, init?: RequestInit): Promise<T> => {
+
+  // Session state held inside the closure so the request helper can auto-refresh
+  let _accessToken = '';
+  let _refreshToken = '';
+  let _onExpired: (() => void) | null = null;
+
+  const rawRequest = async <T,>(path: string, init?: RequestInit): Promise<T> => {
     const endpoint = `${apiBaseUrl}${path}`;
     let response: Response;
     try {
@@ -968,6 +979,43 @@ function createShopApi(): ShopApi {
     }
     return (payload.data ?? payload) as T;
   };
+
+  // request wrapper that auto-refreshes an expired access token once before failing
+  const request = async <T,>(path: string, init?: RequestInit): Promise<T> => {
+    try {
+      return await rawRequest<T>(path, init);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      // Try refresh only for auth errors, when we have a refresh token, and not for auth endpoints
+      if ((msg.includes('workstation session') || msg.includes('401')) && _refreshToken && !path.includes('/auth/')) {
+        try {
+          const refreshed = await rawRequest<{ accessToken: string; refreshToken?: string }>('/api/v1/auth/refresh', {
+            method: 'POST',
+            body: JSON.stringify({ refreshToken: _refreshToken }),
+          });
+          _accessToken = refreshed.accessToken;
+          if (refreshed.refreshToken) _refreshToken = refreshed.refreshToken;
+          // Rebuild the request headers with the new token and retry once
+          const newInit = {
+            ...init,
+            headers: {
+              ...(init?.headers ?? {}),
+              Authorization: `Bearer ${_accessToken}`,
+            },
+          };
+          return await rawRequest<T>(path, newInit);
+        } catch {
+          // Refresh itself failed — session is truly expired
+          _accessToken = '';
+          _refreshToken = '';
+          _onExpired?.();
+          throw err;
+        }
+      }
+      throw err;
+    }
+  };
+
   const withAuth = (accessToken: string) => ({ Authorization: `Bearer ${accessToken}` });
   const query = (params: Record<string, string | undefined>) => {
     const search = new URLSearchParams();
@@ -1000,7 +1048,7 @@ function createShopApi(): ShopApi {
       }).then(() => ({ success: true, status: 'activated' })).catch((error: unknown) => ({ success: false, status: 'awaiting_activation', reason: error instanceof Error ? error.message : 'Activation failed' })),
     },
     authentication: {
-      login: (username, password) => request<{ authenticated: boolean; accessToken?: string }>('/api/v1/auth/login', {
+      login: (username: string, password: string) => request<{ authenticated: boolean; accessToken?: string; refreshToken?: string }>('/api/v1/auth/login', {
         method: 'POST',
         body: JSON.stringify({ identity: username, password }),
       }),
@@ -1060,5 +1108,16 @@ function createShopApi(): ShopApi {
     },
     // Expose the raw request helper for CRUD mutations inside manager components
     request: request as <T = unknown>(path: string, init?: RequestInit) => Promise<T>,
+    // Called after login to register tokens for auto-refresh
+    setSession(accessToken: string, refreshTokenValue: string, onExpired: () => void) {
+      _accessToken = accessToken;
+      _refreshToken = refreshTokenValue;
+      _onExpired = onExpired;
+    },
+    clearSession() {
+      _accessToken = '';
+      _refreshToken = '';
+      _onExpired = null;
+    },
   };
 }

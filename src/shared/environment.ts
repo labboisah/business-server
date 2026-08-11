@@ -30,7 +30,7 @@ export const shopEnvironmentSchema = z.object({
   SHOP_AUTO_START_ENABLED: booleanFromEnv,
   SHOP_BACKUP_RETENTION_DAYS: numberFromEnv.default(14),
   SHOP_JWT_SECRET: z.string().default('please-change-this-secret'),
-  SHOP_JWT_ACCESS_EXPIRES_SECONDS: numberFromEnv.default(60),
+  SHOP_JWT_ACCESS_EXPIRES_SECONDS: numberFromEnv.default(28800),
   SHOP_JWT_REFRESH_EXPIRES_DAYS: numberFromEnv.default(7),
   PLATFORM_SYNC_ENABLED: booleanFromEnv,
   PLATFORM_SYNC_BASE_URL: z.string().url().default('http://localhost:8000/api'),
