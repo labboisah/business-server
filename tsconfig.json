@@ -1,0 +1,41 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "dist",
+    "rootDir": ".",
+    "types": [
+      "node",
+      "vite/client"
+    ]
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "forge.config.ts",
+    "vite.*.config.ts"
+  ],
+  "references": [
+    {
+      "path": "./packages/api-contracts"
+    },
+    {
+      "path": "./packages/calculations"
+    },
+    {
+      "path": "./packages/permissions"
+    },
+    {
+      "path": "./packages/shared-types"
+    },
+    {
+      "path": "./packages/sync-contracts"
+    },
+    {
+      "path": "./packages/ui"
+    },
+    {
+      "path": "./packages/validation"
+    }
+  ]
+}

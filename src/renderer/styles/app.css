@@ -1,0 +1,66 @@
+@import '@marketlens/ui/tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  margin: 0;
+  background: hsl(var(--ml-background));
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+@layer components {
+  .ml-page-shell {
+    background:
+      linear-gradient(180deg, hsl(var(--ml-background)) 0%, hsl(var(--ml-surface-muted)) 100%);
+  }
+
+  .activation-shell {
+    background:
+      linear-gradient(135deg, hsl(var(--ml-background)) 0%, hsl(var(--ml-surface-muted)) 52%, hsl(var(--ml-background)) 100%);
+  }
+
+  .ml-card {
+    border: 1px solid hsl(var(--ml-border));
+    border-radius: var(--ml-radius-lg);
+    background: hsl(var(--ml-surface));
+    box-shadow: var(--ml-shadow-sm);
+  }
+
+  .ml-field {
+    border: 1px solid hsl(var(--ml-border));
+    border-radius: var(--ml-radius-md);
+    background: hsl(var(--ml-surface));
+    color: hsl(var(--ml-foreground));
+    padding: 0.625rem 0.75rem;
+    box-shadow: inset 0 1px 2px rgb(15 23 42 / 0.04);
+  }
+
+  .ml-field::placeholder {
+    color: hsl(var(--ml-muted));
+  }
+
+  .ml-table thead {
+    background: hsl(var(--ml-surface-muted));
+    color: hsl(var(--ml-muted));
+  }
+
+  .ml-table tbody tr {
+    border-top: 1px solid hsl(var(--ml-border));
+  }
+
+  .ml-table tbody tr:hover {
+    background: hsl(var(--ml-surface-muted));
+  }
+}

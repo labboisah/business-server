@@ -1,0 +1,27 @@
+node_modules
+
+# Build outputs
+dist/
+.vite/
+out/
+coverage/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# SQLite databases (development data)
+data/*.sqlite
+data/*.sqlite-shm
+data/*.sqlite-wal
+data/backups/
+data/exports/
+
+# Test artifacts
+test-results/
+playwright-report/
+
+# OS
+.DS_Store
+Thumbs.db
