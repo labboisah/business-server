@@ -235,4 +235,24 @@ export async function registerAuthRoutes(
 
     return { success: true, data: { changed: true }, meta: {} };
   });
+
+  server.get('/api/v1/users', async (request, reply) => {
+    const authorized = await authorizeLocalApiRequest(request, reply, app, ['admin.manage_users']);
+    if (!authorized) return;
+
+    const users = app.database.sqlite.prepare(`
+      SELECT
+        u.uuid, u.username, u.display_name AS displayName, u.staff_code AS staffCode,
+        u.status, u.force_password_change AS forcePasswordChange,
+        u.created_at AS createdAt, u.updated_at AS updatedAt,
+        GROUP_CONCAT(r.name, ', ') AS roles
+      FROM users u
+      LEFT JOIN user_roles ur ON ur.user_uuid = u.uuid
+      LEFT JOIN roles r ON r.uuid = ur.role_uuid
+      GROUP BY u.uuid
+      ORDER BY u.display_name ASC
+    `).all() as Array<Record<string, unknown>>;
+
+    return { success: true, data: users, meta: {} };
+  });
 }

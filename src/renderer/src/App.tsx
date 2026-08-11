@@ -13,7 +13,13 @@ type ActivationStatus = {
   subscriptionState?: string;
   activatedAt?: string;
 };
-type View = 'dashboard' | 'performance' | 'reports' | 'synchronization';
+type View =
+  | 'dashboard'
+  | 'sales' | 'cashier-shifts' | 'expenses'
+  | 'products' | 'inventory' | 'purchases'
+  | 'customers' | 'suppliers'
+  | 'users'
+  | 'reports' | 'performance' | 'synchronization';
 type ShopApi = typeof window.marketlensShop;
 const shopApi = createShopApi();
 
@@ -34,11 +40,14 @@ const reportTypeByLabel: Record<string, string> = {
   'Daily sales': 'daily-sales', 'Sales by product': 'sales-by-product', 'Sales by category': 'sales-by-category', 'Sales by cashier': 'sales-by-cashier', 'Payment breakdown': 'payment-breakdown', Inventory: 'inventory', 'Stock movement': 'stock-movement', Purchases: 'purchases', 'Customer debt': 'customer-debt', 'Supplier balances': 'supplier-balances', Expenses: 'expenses', 'Cashier settlements': 'cashier-settlements', 'Service revenue': 'service-revenue', 'Service staff performance': 'service-staff-performance', 'Revenue allocations': 'revenue-allocations', 'Staff earnings': 'staff-earnings', 'Staff settlements': 'staff-settlements',
 };
 
-const navigation: Array<[View, string]> = [
-  ['dashboard', 'Overview'],
-  ['performance', 'Staff performance'],
-  ['reports', 'Reports'],
-  ['synchronization', 'Synchronization'],
+type NavGroup = { label: string; items: Array<[View, string]> };
+const navGroups: NavGroup[] = [
+  { label: 'Overview',      items: [['dashboard', 'Dashboard']] },
+  { label: 'Operations',    items: [['sales', 'Sales'], ['cashier-shifts', 'Cashier Shifts'], ['expenses', 'Expenses']] },
+  { label: 'Catalog',       items: [['products', 'Products'], ['inventory', 'Inventory'], ['purchases', 'Purchases']] },
+  { label: 'People',        items: [['customers', 'Customers'], ['suppliers', 'Suppliers']] },
+  { label: 'Admin',         items: [['users', 'Users & Roles']] },
+  { label: 'Analytics',     items: [['reports', 'Reports'], ['performance', 'Staff Performance'], ['synchronization', 'Synchronization']] },
 ];
 
 export function App() {
@@ -54,6 +63,15 @@ export function App() {
   const [performance, setPerformance] = useState<Array<Record<string, unknown>>>([]);
   const [reportRows, setReportRows] = useState<Array<Record<string, unknown>>>([]);
   const [synchronization, setSynchronization] = useState<Record<string, unknown>>({});
+  const [products, setProducts] = useState<Array<Record<string, unknown>>>([]);
+  const [inventory, setInventory] = useState<Array<Record<string, unknown>>>([]);
+  const [purchases, setPurchases] = useState<Array<Record<string, unknown>>>([]);
+  const [customers, setCustomers] = useState<Array<Record<string, unknown>>>([]);
+  const [suppliers, setSuppliers] = useState<Array<Record<string, unknown>>>([]);
+  const [expenses, setExpenses] = useState<Array<Record<string, unknown>>>([]);
+  const [sales, setSales] = useState<Array<Record<string, unknown>>>([]);
+  const [cashierShifts, setCashierShifts] = useState<Array<Record<string, unknown>>>([]);
+  const [users, setUsers] = useState<Array<Record<string, unknown>>>([]);
   const inactivityTimer = useRef<ReturnType<typeof setTimeout>>();
   const today = new Date().toISOString().slice(0, 10);
 
@@ -79,12 +97,26 @@ export function App() {
 
   useEffect(() => {
     if (!accessToken || activeView === 'dashboard') return;
-    if (activeView === 'synchronization') { void shopApi.synchronization.status(accessToken).then(setSynchronization).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : 'Synchronization status could not be loaded')); return; }
-    const filters = { from: today, to: today };
-    const request = activeView === 'performance'
-      ? shopApi.reporting.staffPerformance(accessToken, filters).then(setPerformance)
-      : shopApi.reporting.report(accessToken, reportTypeByLabel[selectedReport], filters).then(setReportRows);
-    void request.catch((reason: unknown) => setError(reason instanceof Error ? reason.message : 'Report could not be loaded'));
+    const t = accessToken;
+    const load = async () => {
+      try {
+        if (activeView === 'synchronization') { setSynchronization(await shopApi.synchronization.status(t)); return; }
+        if (activeView === 'performance') { setPerformance(await shopApi.reporting.staffPerformance(t, { from: today, to: today })); return; }
+        if (activeView === 'reports') { setReportRows(await shopApi.reporting.report(t, reportTypeByLabel[selectedReport], { from: today, to: today })); return; }
+        if (activeView === 'products') { setProducts(await shopApi.catalog.listProducts(t)); return; }
+        if (activeView === 'inventory') { setInventory(await shopApi.catalog.listInventory(t)); return; }
+        if (activeView === 'purchases') { setPurchases(await shopApi.catalog.listPurchases(t)); return; }
+        if (activeView === 'customers') { setCustomers(await shopApi.people.listCustomers(t)); return; }
+        if (activeView === 'suppliers') { setSuppliers(await shopApi.people.listSuppliers(t)); return; }
+        if (activeView === 'expenses') { setExpenses(await shopApi.operations.listExpenses(t, today)); return; }
+        if (activeView === 'sales') { setSales(await shopApi.operations.searchSales(t, today)); return; }
+        if (activeView === 'cashier-shifts') { setCashierShifts(await shopApi.operations.listCashierShifts(t)); return; }
+        if (activeView === 'users') { setUsers(await shopApi.admin.listUsers(t)); return; }
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : 'Failed to load data');
+      }
+    };
+    void load();
   }, [accessToken, activeView, selectedReport, today]);
 
   useEffect(() => {
@@ -134,10 +166,15 @@ export function App() {
       <div className="mx-auto grid max-w-7xl gap-6 p-6 lg:grid-cols-[14rem_1fr]">
         <aside className="rounded-lg border border-border bg-surface p-3 shadow-sm">
           <nav className="grid gap-1" aria-label="Shop administration">
-            {navigation.map(([view, label]) => (
-              <button key={view} className={`rounded-md px-3 py-2 text-left text-sm font-semibold transition ${activeView === view ? 'bg-primary text-white shadow-sm' : 'text-foreground hover:bg-surface-muted'}`} onClick={() => setActiveView(view)}>
-                {label}
-              </button>
+            {navGroups.map((group) => (
+              <div key={group.label} className="mt-3 first:mt-0">
+                <p className="mb-1 px-2 text-[10px] font-bold uppercase tracking-widest text-muted">{group.label}</p>
+                {group.items.map(([view, label]) => (
+                  <button key={view} className={`w-full rounded-md px-3 py-2 text-left text-sm font-semibold transition ${activeView === view ? 'bg-primary text-white shadow-sm' : 'text-foreground hover:bg-surface-muted'}`} onClick={() => setActiveView(view)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
             ))}
           </nav>
           <div className="mt-5 border-t border-border pt-4 text-sm text-muted">
@@ -152,6 +189,15 @@ export function App() {
           {activeView === 'performance' && <StaffPerformance rows={performance} />}
           {activeView === 'reports' && <Reports accessToken={accessToken} rows={reportRows} selectedReport={selectedReport} onSelectReport={setSelectedReport} />}
           {activeView === 'synchronization' && <Synchronization accessToken={accessToken} data={synchronization} onRefresh={() => shopApi.synchronization.status(accessToken).then(setSynchronization)} />}
+          {activeView === 'products' && <ListView title="Products" description="All products in the catalog." columns={['sku','name','retailPrice','costPrice','active','isService']} rows={products} />}
+          {activeView === 'inventory' && <ListView title="Inventory" description="Current stock levels by warehouse and product." columns={['productName','warehouseName','quantityOnHand','quantityReserved','quantityAvailable','reorderLevel']} rows={inventory} />}
+          {activeView === 'purchases' && <ListView title="Purchases" description="Purchase orders from suppliers." columns={['referenceNumber','supplierName','status','totalAmount','purchaseDate','createdAt']} rows={purchases} />}
+          {activeView === 'customers' && <ListView title="Customers" description="Registered customers." columns={['name','phone','email','accountStatus','creditLimit','outstandingBalance']} rows={customers} />}
+          {activeView === 'suppliers' && <ListView title="Suppliers" description="Product suppliers." columns={['name','phone','email','contactPerson','outstandingBalance']} rows={suppliers} />}
+          {activeView === 'expenses' && <ListView title="Expenses" description={`Expenses for ${today}.`} columns={['categoryName','amount','description','status','createdByName','createdAt']} rows={expenses} />}
+          {activeView === 'sales' && <ListView title="Sales" description={`Sales for ${today}.`} columns={['receiptNumber','customerName','totalAmount','paymentStatus','status','completedAt']} rows={sales} />}
+          {activeView === 'cashier-shifts' && <ListView title="Cashier Shifts" description="Recent cashier shift records." columns={['cashierName','terminalName','status','openingCash','salesValue','expenses','openedAt','closedAt']} rows={cashierShifts} />}
+          {activeView === 'users' && <UsersView rows={users} />}
         </section>
       </div>
     </main>
@@ -302,6 +348,71 @@ function Info({ label, value }: { label: string; value?: string }) { return <div
 function display(value: unknown) { return value === undefined || value === null || value === '' ? '--' : String(value); }
 function dashboardKey(label: string) { return ({ "Today's sales": 'todaySales', Expenses: 'expenses', 'Gross profit': 'grossProfit', 'Estimated net profit': 'estimatedNetProfit', 'Customer debt': 'customerDebt', 'Supplier balance': 'supplierBalance', 'Stock value': 'stockValue', 'Low-stock count': 'lowStockCount', 'Open cashier shifts': 'openCashierShifts', 'Cashier shortages': 'cashierShortages', 'Services in progress': 'servicesInProgress', 'Service revenue': 'serviceRevenue', 'Pending staff earnings': 'pendingStaffEarnings', 'Last Platform synchronization': 'lastPlatformSynchronization', 'Authorized Client Apps': 'authorizedClientApps' } as Record<string, string>)[label]; }
 
+function colLabel(col: string): string {
+  return col.replace(/([A-Z])/g, ' $1').replace(/^./, (s) => s.toUpperCase()).trim();
+}
+
+function ListView({ title, description, columns, rows }: { title: string; description: string; columns: string[]; rows: Array<Record<string, unknown>> }) {
+  return <>
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div><h2 className="text-2xl font-bold">{title}</h2><p className="text-sm text-muted">{description}</p></div>
+      <span className="rounded-md border border-border bg-surface-muted px-3 py-1.5 text-sm font-medium text-muted">{rows.length} record{rows.length !== 1 ? 's' : ''}</span>
+    </div>
+    <div className="ml-card mt-5 overflow-x-auto p-0">
+      <table className="ml-table w-full text-left text-sm">
+        <thead><tr>{columns.map((col) => <th key={col} className="px-4 py-3 font-medium text-muted">{colLabel(col)}</th>)}</tr></thead>
+        <tbody>
+          {rows.length === 0
+            ? <tr><td colSpan={columns.length} className="px-4 py-10 text-center text-muted">No records found.</td></tr>
+            : rows.map((row, i) => (
+              <tr key={String(row.uuid ?? i)}>
+                {columns.map((col) => (
+                  <td key={col} className="px-4 py-3">
+                    {col === 'active' || col === 'isService' || col === 'isNonStock'
+                      ? <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${row[col] === true || row[col] === '1' || row[col] === 1 ? 'bg-success/10 text-success' : 'bg-surface-muted text-muted'}`}>{row[col] === true || row[col] === '1' || row[col] === 1 ? 'Yes' : 'No'}</span>
+                      : col === 'status' || col === 'paymentStatus' || col === 'accountStatus'
+                      ? <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${String(row[col] ?? '').includes('active') || String(row[col] ?? '') === 'completed' || String(row[col] ?? '') === 'paid' ? 'bg-success/10 text-success' : String(row[col] ?? '').includes('pending') ? 'bg-warning/10 text-warning' : 'bg-surface-muted text-muted'}`}>{display(row[col])}</span>
+                      : display(row[col])
+                    }
+                  </td>
+                ))}
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </div>
+  </>;
+}
+
+function UsersView({ rows }: { rows: Array<Record<string, unknown>> }) {
+  return <>
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div><h2 className="text-2xl font-bold">Users & Roles</h2><p className="text-sm text-muted">All staff accounts registered on this server.</p></div>
+      <span className="rounded-md border border-border bg-surface-muted px-3 py-1.5 text-sm font-medium text-muted">{rows.length} user{rows.length !== 1 ? 's' : ''}</span>
+    </div>
+    <div className="ml-card mt-5 overflow-x-auto p-0">
+      <table className="ml-table w-full text-left text-sm">
+        <thead><tr>{['Display Name','Username','Staff Code','Roles','Status','Force Password Change'].map((h) => <th key={h} className="px-4 py-3 font-medium text-muted">{h}</th>)}</tr></thead>
+        <tbody>
+          {rows.length === 0
+            ? <tr><td colSpan={6} className="px-4 py-10 text-center text-muted">No users found.</td></tr>
+            : rows.map((user) => (
+              <tr key={String(user.uuid)}>
+                <td className="px-4 py-3 font-medium">{display(user.displayName)}</td>
+                <td className="px-4 py-3 text-muted">{display(user.username)}</td>
+                <td className="px-4 py-3 text-muted">{display(user.staffCode)}</td>
+                <td className="px-4 py-3">{display(user.roles)}</td>
+                <td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${user.status === 'active' ? 'bg-success/10 text-success' : 'bg-surface-muted text-muted'}`}>{display(user.status)}</span></td>
+                <td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${user.forcePasswordChange === '1' ? 'bg-warning/10 text-warning' : 'bg-success/10 text-success'}`}>{user.forcePasswordChange === '1' ? 'Yes' : 'No'}</span></td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </div>
+  </>;
+}
+
+
 function createShopApi(): ShopApi {
   if (window.marketlensShop) return window.marketlensShop;
 
@@ -390,6 +501,32 @@ function createShopApi(): ShopApi {
       testNetwork: unavailable,
       checkUpdates: unavailable,
       shutdown: unavailable,
+    },
+    catalog: {
+      listProducts: (accessToken: string, search?: string) =>
+        request<Array<Record<string, unknown>>>(`/api/v1/products${query({ search })}`, { headers: withAuth(accessToken) }),
+      listInventory: (accessToken: string) =>
+        request<Array<Record<string, unknown>>>('/api/v1/inventory/stocks/detailed', { headers: withAuth(accessToken) }),
+      listPurchases: (accessToken: string) =>
+        request<Array<Record<string, unknown>>>('/api/v1/purchases', { headers: withAuth(accessToken) }),
+    },
+    people: {
+      listCustomers: (accessToken: string) =>
+        request<Array<Record<string, unknown>>>('/api/v1/customers', { headers: withAuth(accessToken) }),
+      listSuppliers: (accessToken: string) =>
+        request<Array<Record<string, unknown>>>('/api/v1/suppliers', { headers: withAuth(accessToken) }),
+    },
+    operations: {
+      listExpenses: (accessToken: string, date?: string) =>
+        request<Array<Record<string, unknown>>>(`/api/v1/expenses${query({ from: date, to: date })}`, { headers: withAuth(accessToken) }),
+      searchSales: (accessToken: string, date?: string) =>
+        request<Array<Record<string, unknown>>>(`/api/v1/pos/sales/search${query({ from: date, to: date })}`, { headers: withAuth(accessToken) }),
+      listCashierShifts: (accessToken: string) =>
+        request<Array<Record<string, unknown>>>('/api/v1/cashier-shifts/history', { headers: withAuth(accessToken) }),
+    },
+    admin: {
+      listUsers: (accessToken: string) =>
+        request<Array<Record<string, unknown>>>('/api/v1/users', { headers: withAuth(accessToken) }),
     },
   };
 }

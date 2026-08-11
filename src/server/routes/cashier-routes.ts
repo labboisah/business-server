@@ -180,6 +180,30 @@ export async function registerCashierRoutes(server: FastifyInstance, app: ShopAp
     if (!authorized) return;
     return { success: true, data: await app.services.cashier.createExpenseCategory(z.object({ name: z.string().min(1), requiresApproval: z.boolean() }).parse(request.body)), meta: {} };
   });
+  server.get('/api/v1/cashier-shifts/history', async (request, reply) => {
+    const authorized = await authorizeLocalApiRequest(request, reply, app, ['finance.open_cashier_shift']);
+    if (!authorized) return;
+
+    const shifts = app.database.sqlite.prepare(`
+      SELECT cs.uuid, cs.status,
+        cs.opening_cash AS openingCash, cs.actual_cash AS actualCash, cs.variance,
+        cs.opened_at AS openedAt, cs.closed_at AS closedAt,
+        t.name AS terminalName, ca.name AS cashAccountName,
+        u.display_name AS cashierName,
+        (SELECT COUNT(*) FROM sales WHERE shift_uuid = cs.uuid AND status = 'completed') AS salesCount,
+        COALESCE((SELECT SUM(CAST(total_amount AS REAL)) FROM sales WHERE shift_uuid = cs.uuid AND status = 'completed'), 0) AS salesValue,
+        COALESCE((SELECT SUM(CAST(amount AS REAL)) FROM expenses WHERE shift_uuid = cs.uuid AND status = 'approved'), 0) AS expenses
+      FROM cashier_shifts cs
+      LEFT JOIN terminals t ON t.uuid = cs.terminal_uuid
+      LEFT JOIN cash_accounts ca ON ca.uuid = cs.cash_account_uuid
+      LEFT JOIN users u ON u.uuid = cs.cashier_user_uuid
+      ORDER BY cs.opened_at DESC
+      LIMIT 100
+    `).all() as Array<Record<string, unknown>>;
+
+    return { success: true, data: shifts, meta: {} };
+  });
+
   server.get('/api/v1/expenses', async (request, reply) => {
     await authorizeCashierRequest(request, reply, app, 'finance.open_cashier_shift').catch(() => undefined);
     if (reply.sent) return;
